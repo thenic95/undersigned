@@ -1,0 +1,247 @@
+{
+  "scope": "A throwaway local ledger that changes from Conway to Dijkstra. No public network.",
+  "node": "cardano-node 12.0.1 - linux-x86_64 - ghc-9.6",
+  "fork": 3,
+  "protocol": [
+    {
+      "major": 11,
+      "minor": 0
+    },
+    {
+      "major": 11,
+      "minor": 0
+    }
+  ],
+  "inBlock": [
+    "f6f5"
+  ],
+  "lastTransaction": "4f82f1cb67cc1fde08faf92ce6f76439cb5b11f2366f89eb07713b45f708a168",
+  "campaigns": [
+    {
+      "campaign": "deposit held",
+      "contract": "0.3.0",
+      "id": "d0c19b0cb3a91aaef6cb658cce05faf5e064223e50d8692f546891fa",
+      "repaid": "1000000000",
+      "steps": [
+        {
+          "step": "create",
+          "era": "Conway",
+          "hash": "ba8c3e9245c8060d2e1550515c6b825799b41765f5914497f0328f56d70b923e",
+          "fee": 520863
+        },
+        {
+          "step": "pledge",
+          "era": "Conway",
+          "hash": "5ada23dab4597160d53c4afa3a4cf2ef3984884c3dc547e633db4149df902d75",
+          "fee": 521111
+        },
+        {
+          "step": "pledge",
+          "era": "Conway",
+          "hash": "944cf9c5cd5bedd01b3aaf069f3933ca12838e2291dbf68e2ba90e0cdd5bfc6a",
+          "fee": 526707
+        },
+        {
+          "step": "submit",
+          "era": "Conway",
+          "hash": "dd8e2d1d17059c32d4275f32d9eef19dc790aeacd9813016d172667c28ff57be",
+          "fee": 532339
+        },
+        {
+          "step": "collect-return",
+          "era": "Dijkstra",
+          "hash": "296e64e6fa127a457d8f270cc7cd313c4c53f0c17ad8a75c52babe65a0d7f7a4",
+          "fee": 528662
+        },
+        {
+          "step": "claim",
+          "era": "Dijkstra",
+          "hash": "5e23d89af67a01032e8e8b48018e448f229153342a81fcf844cb7f89fbcfb627",
+          "fee": 524991
+        },
+        {
+          "step": "claim",
+          "era": "Dijkstra",
+          "hash": "fcddb714f3b6ae14e970d29212b437001b63638401e9e4ecebede91c0d4f591d",
+          "fee": 519351
+        },
+        {
+          "step": "close",
+          "era": "Dijkstra",
+          "hash": "7a87c4393ec8bd25b283ed4b6ae3d7667326934b1978552f3cfef2b0e9aae738",
+          "fee": 548277
+        }
+      ]
+    },
+    {
+      "campaign": "deposit held, version 0.2.0",
+      "contract": "0.2.0",
+      "id": "c251523e2056fe49b530ba867a91d80b481397a43726eae39981be51",
+      "repaid": "1000000000",
+      "steps": [
+        {
+          "step": "create",
+          "era": "Conway",
+          "hash": "563888afeb191b8c4b1a3063873ce1e40166e120b10e4390c33be26e7790fae9",
+          "fee": 476311
+        },
+        {
+          "step": "pledge",
+          "era": "Conway",
+          "hash": "7db2597a4a52f048d72f8f4e2ee5fbc67ed2d71eac77b951cf0b81f303921d94",
+          "fee": 484855
+        },
+        {
+          "step": "pledge",
+          "era": "Conway",
+          "hash": "38cf75dcb2da356986ffc3250aa752c6e2fa62d82e44afc63f85d731a1cbbb24",
+          "fee": 490451
+        },
+        {
+          "step": "submit",
+          "era": "Conway",
+          "hash": "f8f9b6659f71bf34f1c3f17aad934769a2ca933285fed58e725f523c17e59f27",
+          "fee": 496083
+        },
+        {
+          "step": "collect-return",
+          "era": "Dijkstra",
+          "hash": "9d38e47247b24e63979346843f221a51ab4aeeaf70c80d1507c425acfb143df5",
+          "fee": 492406
+        },
+        {
+          "step": "claim",
+          "era": "Dijkstra",
+          "hash": "f7ad7220b964eb3d494c83a2943fb6405c63ce916d3649052346f415799fa8ff",
+          "fee": 488735
+        },
+        {
+          "step": "claim",
+          "era": "Dijkstra",
+          "hash": "4e5d611e3f805a03bdc98571f6fa3ecfe43b118c471cb6392d450a279d9818dc",
+          "fee": 483095
+        }
+      ]
+    },
+    {
+      "campaign": "missed the deadline",
+      "contract": "0.3.0",
+      "id": "23df4d9082bc00349e8caaad3f563c9c8f65c291293bde6068ff60cb",
+      "repaid": "130000000",
+      "steps": [
+        {
+          "step": "create",
+          "era": "Conway",
+          "hash": "bb903e28dedd3b422fd4c498a86c5a44fd3c458ec1298fc619fb13d059d0f3e4",
+          "fee": 520863
+        },
+        {
+          "step": "pledge",
+          "era": "Conway",
+          "hash": "fe2cee27c8d63c92da787931fe45e4e5edabea20451d317e60f2114710e83792",
+          "fee": 523531
+        },
+        {
+          "step": "refund",
+          "era": "Dijkstra",
+          "hash": "0b5b7a0c66047cfb8b235e4e6e19fef159f5fff18482bf8f214158a6a8ff43a3",
+          "fee": 517855
+        },
+        {
+          "step": "close",
+          "era": "Dijkstra",
+          "hash": "137cc805d8b9e7024c5f68974a3ee64b1cc2e5cf440b11c0dac2b711ad7c3ec8",
+          "fee": 548277
+        }
+      ]
+    },
+    {
+      "campaign": "opened after the change",
+      "contract": "0.3.0",
+      "id": "6b1d122266eba7ef0d5b16055145e8a49003ff68098d47fe4cd95e7f",
+      "repaid": "130000000",
+      "steps": [
+        {
+          "step": "create",
+          "era": "Dijkstra",
+          "hash": "743fc205f73959c9fafc67a7aad076f9d3221dbded643a5e80b64c2a77b6a7c9",
+          "fee": 520863
+        },
+        {
+          "step": "pledge",
+          "era": "Dijkstra",
+          "hash": "496394c38fe1f1bbede15267de35c55cb0fdda5deae12c66443854d5ba1e7cdf",
+          "fee": 521111
+        },
+        {
+          "step": "refund",
+          "era": "Dijkstra",
+          "hash": "899025af62db97be253d65af245248959e40cb62b1545eee7c5d9f3f01f73728",
+          "fee": 517855
+        },
+        {
+          "step": "close",
+          "era": "Dijkstra",
+          "hash": "c5a964473c980545752bc0c5e69ba88b776920e3d6dbfb945fe24a629ff193de",
+          "fee": 548277
+        }
+      ]
+    },
+    {
+      "campaign": "half funded",
+      "contract": "0.3.0",
+      "id": "1807ea1e27ffbeba31cf0c22abb47c59dd191e12a99368890b3755ab",
+      "repaid": "1000000000",
+      "steps": [
+        {
+          "step": "create",
+          "era": "Conway",
+          "hash": "e53fbf9c9d79fa20bae405ccdf8b874c43dd00c5d6c946a911fd39132eff024b",
+          "fee": 520863
+        },
+        {
+          "step": "pledge",
+          "era": "Conway",
+          "hash": "d00b06ca560d464afa1c9b658d290405ea0fd68e06530717690ac543b86af44c",
+          "fee": 521111
+        },
+        {
+          "step": "pledge",
+          "era": "Dijkstra",
+          "hash": "c8c85dec116f8ef2812af384632f66aa9895bbb7fc5392843473cd4669901ba4",
+          "fee": 528907
+        },
+        {
+          "step": "submit",
+          "era": "Dijkstra",
+          "hash": "9741d1e8adf494347cfc6a56f21321ca269c1ba2f6733302b0da1d47c4437074",
+          "fee": 532339
+        },
+        {
+          "step": "collect-return",
+          "era": "Dijkstra",
+          "hash": "d2892b9217a6868ebe1154e08e390c0f2b3e365f8ca80243fbb93a0223456cbf",
+          "fee": 528662
+        },
+        {
+          "step": "claim",
+          "era": "Dijkstra",
+          "hash": "ad6c06e069cffa4b040e3db1b4021878f0fa272268428340f8986149c6d21713",
+          "fee": 524991
+        },
+        {
+          "step": "claim",
+          "era": "Dijkstra",
+          "hash": "9d6f5fa6a2baaacbdd2db1c90a040d1f1d3db4e91b5b1fe5ae5aa1ca8849953d",
+          "fee": 519351
+        },
+        {
+          "step": "close",
+          "era": "Dijkstra",
+          "hash": "4f82f1cb67cc1fde08faf92ce6f76439cb5b11f2366f89eb07713b45f708a168",
+          "fee": 548277
+        }
+      ]
+    }
+  ]
+}

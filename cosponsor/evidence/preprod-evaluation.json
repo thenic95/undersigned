@@ -1,0 +1,143 @@
+{
+  "scope": "Public Preprod phase-two evaluation of synthetic inputs only. No signing, submission, confirmations or real deposit return.",
+  "endpoint": "https://preprod.koios.rest/api/v1",
+  "tip": {
+    "abs_slot": 142884250,
+    "epoch_no": 334,
+    "hash": "74b059adcf4066c648f8131008ce48bc58665a6562ca23d29511a18ee0b088b5",
+    "block_height": 5588336
+  },
+  "templateHash": "4901e5f63f28e88846f9753c1160cda340c8c24ca4124ba634f35edd",
+  "paramsDigest": "832c570228345611dccad10227fbd65195276b9656ec1a9926a15f42f85a3797",
+  "results": [
+    {
+      "kind": "create",
+      "campaign": "159333eb1ecf2dfd1ad0f90c240bf9aa208e14b1bf71d4d36814be1d",
+      "unsignedBodyHash": "f0cfae38b4911d44113b5836dc9ae0c5cb06993786104b00646d48318266bb7a",
+      "fee": 528167,
+      "signedSizeUpperBound": 7489,
+      "measured": [
+        {
+          "tag": "mint",
+          "index": 0,
+          "mem": 214023,
+          "steps": 83164688
+        },
+        {
+          "tag": "cert",
+          "index": 0,
+          "mem": 43344,
+          "steps": 13200714
+        }
+      ]
+    },
+    {
+      "kind": "pledge",
+      "campaign": "159333eb1ecf2dfd1ad0f90c240bf9aa208e14b1bf71d4d36814be1d",
+      "unsignedBodyHash": "d67cd8ee6f3c30925242844072584fcafb8753d456d9b3ef829e35a9666e7765",
+      "fee": 1082478,
+      "signedSizeUpperBound": 14434,
+      "measured": [
+        {
+          "tag": "spend",
+          "index": 1,
+          "mem": 2946613,
+          "steps": 1046853554
+        }
+      ]
+    },
+    {
+      "kind": "submit",
+      "campaign": "159333eb1ecf2dfd1ad0f90c240bf9aa208e14b1bf71d4d36814be1d",
+      "unsignedBodyHash": "12eb28f13409ee3299e0b34ed597257f24c3c461eff55df44bf67d293f1b7e2f",
+      "fee": 1090926,
+      "signedSizeUpperBound": 14626,
+      "measured": [
+        {
+          "tag": "spend",
+          "index": 1,
+          "mem": 1737786,
+          "steps": 1207835225
+        }
+      ]
+    },
+    {
+      "kind": "collect-return",
+      "campaign": "73269ece71f9295cfa88863f250a0c3f55a0af3e7db42dfa188b9d32",
+      "unsignedBodyHash": "34d082e5859cd702cfe74b4a3984c6a80454e45aa2954f2b98177c58e0e31ce9",
+      "fee": 958013,
+      "signedSizeUpperBound": 14426,
+      "measured": [
+        {
+          "tag": "spend",
+          "index": 1,
+          "mem": 1580753,
+          "steps": 588462639
+        },
+        {
+          "tag": "reward",
+          "index": 0,
+          "mem": 73250,
+          "steps": 24272175
+        }
+      ]
+    },
+    {
+      "kind": "claim",
+      "campaign": "73269ece71f9295cfa88863f250a0c3f55a0af3e7db42dfa188b9d32",
+      "unsignedBodyHash": "40903bf52606929d54b3b0dffa53100dc825d6fd27d27458f420578067db6ca9",
+      "fee": 1946467,
+      "signedSizeUpperBound": 15157,
+      "measured": [
+        {
+          "tag": "spend",
+          "index": 1,
+          "mem": 12321811,
+          "steps": 3877196393
+        }
+      ]
+    },
+    {
+      "kind": "refund",
+      "campaign": "73269ece71f9295cfa88863f250a0c3f55a0af3e7db42dfa188b9d32",
+      "unsignedBodyHash": "2b2d23d662879aa8b89b11d73595fe74168dfb357bc0204e47f1a999ad567b3b",
+      "fee": 1079398,
+      "signedSizeUpperBound": 14364,
+      "measured": [
+        {
+          "tag": "spend",
+          "index": 1,
+          "mem": 2958983,
+          "steps": 1003390318
+        }
+      ]
+    },
+    {
+      "kind": "close",
+      "campaign": "73269ece71f9295cfa88863f250a0c3f55a0af3e7db42dfa188b9d32",
+      "unsignedBodyHash": "656de860607365711bb933c60c6af69b9537d1692e305a7ec72785945fd99992",
+      "fee": 555669,
+      "signedSizeUpperBound": 7524,
+      "measured": [
+        {
+          "tag": "spend",
+          "index": 1,
+          "mem": 202873,
+          "steps": 79476284
+        },
+        {
+          "tag": "mint",
+          "index": 0,
+          "mem": 78440,
+          "steps": 26690610
+        },
+        {
+          "tag": "cert",
+          "index": 0,
+          "mem": 44246,
+          "steps": 13473096
+        }
+      ]
+    }
+  ]
+}

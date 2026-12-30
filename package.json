@@ -1,0 +1,54 @@
+{
+  "name": "undersigned-contract",
+  "version": "0.3.0",
+  "description": "Pool the refundable deposit of a Cardano Info Action. Contract, library, server and recovery tool. Preprod only, not audited.",
+  "type": "module",
+  "private": true,
+  "license": "Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/thenic95/undersigned.git"
+  },
+  "homepage": "https://preprod.wetheundersigned.com",
+  "bugs": "https://github.com/thenic95/undersigned/issues",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "lint": "biome lint --diagnostic-level=error",
+    "example": "node scripts/bundle.mjs examples/first-campaign.mjs",
+    "stand-in": "node scripts/bundle.mjs scripts/fake-preprod.mjs 4190",
+    "setup:aiken": "bash scripts/cosponsor/install-tools.sh --aiken",
+    "check:template": "bash scripts/cosponsor/with-tools.sh 'cd cosponsor && aiken build && cd .. && node scripts/cosponsor/blueprint.mjs --check && echo The contract compiles to the published template.'",
+    "test:cosponsor:properties": "bash scripts/cosponsor/with-tools.sh 'bash scripts/cosponsor/properties-split.sh'",
+    "test:cosponsor:contract": "bash scripts/cosponsor/with-tools.sh 'cd cosponsor && aiken fmt --check' && npm run check:template && npm run test:cosponsor:properties && bash scripts/cosponsor/with-tools.sh 'mkdir -p cosponsor/artifacts && node scripts/cosponsor/mutation.mjs'",
+    "test:cosponsor:rules": "bash scripts/cosponsor/with-tools.sh 'python3 scripts/cosponsor/rule-mutants.py'",
+    "test:cosponsor:bounds": "node scripts/bundle.mjs scripts/cosponsor/measure.mjs",
+    "cosponsor": "node scripts/bundle.mjs scripts/cosponsor/cli.mjs",
+    "build:cosponsor:recovery": "node scripts/cosponsor/package.mjs",
+    "test:cosponsor:recovery": "npm run build:cosponsor:recovery && node scripts/bundle.mjs scripts/cosponsor/standalone-test.mjs",
+    "cosponsor:preprod-evaluation": "node scripts/bundle.mjs scripts/cosponsor/preprod-evaluation.mjs",
+    "cosponsor:setup": "bash scripts/cosponsor/install-tools.sh --local",
+    "test:cosponsor:local": "node scripts/cosponsor/run-local.mjs",
+    "test:cosponsor:era": "node scripts/bundle.mjs scripts/cosponsor/era-change.mjs"
+  },
+  "dependencies": {
+    "@evolution-sdk/aiken-uplc": "2.0.22",
+    "@evolution-sdk/evolution": "0.7.1",
+    "@noble/curves": "2.4.0",
+    "@scure/base": "2.3.0",
+    "bech32": "2.0.0",
+    "blakejs": "1.2.1",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "2.5.15",
+    "@types/node": "26.6.5",
+    "esbuild": "0.28.2",
+    "happy-dom": "21.0.4",
+    "typescript": "6.0.3",
+    "vitest": "4.1.12"
+  }
+}

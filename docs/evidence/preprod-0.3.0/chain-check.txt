@@ -1,0 +1,24 @@
+
+campaign-d.link  contract 0.3.0  campaign 626a85e5b0cf913ae0c48f31143ac00f0bc4b4fc5db6a3750f75855e
+  open    3ab0f4a388609b7f66e4291aac12d905afe9a390b4e04ba2b80505c53ce7a8a4 block 5588411 inputs 1 pool 0 -> 33 fee 0.520951
+  pledge  9697264fc8ae5ae5be1b9d76d21d02e7b5c1a8126c8fb5690c7ee4bad4168925 block 5588420 inputs 2 pool 33 -> 46 fee 0.523531  metadata {"100100": {"name": "Ana Eternl"}}
+  repay   489a17f546caa5cb6b96b0407723c4b0f35947c3733480d5025124b012f0d0e2 block 5588483 inputs 2 pool 46 -> 33 fee 0.517855
+  close   9caa17415260b446e23e9c9e3ae9880a338c2c4c8f11efb2bb26db79a73cd659 block 5588485 inputs 2 pool 33 -> 0 fee 0.548277
+  pledged 13 by 1 | repaid 13 | exact: True
+
+campaign-e.link  contract 0.3.0  campaign 157c77009d981c00e2925b114c279f9cfb181f0db93f09e2acbb8565
+  open    9adf7bc45e95a7ceb2a04bf6eecb335148b0dd71db60d3783b30d9d18769543c block 5588347 inputs 1 pool 0 -> 33 fee 0.520951
+  pledge  9b6a2f37e8f138f7e05298364f332f9c2a5c7c042d616122dd02a188828da435 block 5588394 inputs 3 pool 33 -> 183 fee 0.526019  metadata {"100100": {"name": "Test wallet 1"}}
+  pledge  87f799ef1219954a7281da4f115f66938e16c4fed8e0d516dbac993c7573d2a7 block 5588397 inputs 2 pool 183 -> 583 fee 0.526795
+  pledge  9a1beec66463513abbdacd277650a3168768ff5303dcfea7a14da6480c5ecebe block 5588398 inputs 2 pool 583 -> 1,033 fee 0.526795
+  submit  5d68cd6b2b41e255d4a5a8360ee51cbb3f6b2b16d3f349a1587d7aa659c0ffcc block 5588400 inputs 2 pool 1,033 -> 33 fee 0.532515
+          Info Action, deposit, address and hash of the document match the link
+  pledged 1,000 by 2 | repaid 0 | exact: deposit held by the ledger
+
+campaign-f.link  contract 0.3.0  campaign 67df02ed65fa37c0da6361a911eb4e7d72d4a29d892f671db803cf43
+  open    f5cd3b7039aa22c603aa8aaa7dd4fc798ed37897f06778eed140c146f25f7e50 block 5588496 inputs 1 pool 0 -> 33 fee 0.520951
+  pledge  aaf85bc80aec684cd07fbe2cb49affb8213498abe07e7951017fbe19b0f44ebe block 5588497 inputs 2 pool 33 -> 63 fee 0.523443  metadata {"100100": {"name": "Bea Lace"}}
+  pledge  a71f0d742b5a0899d934f4c350b1c6b91c7db1f1bce92144965c27c8ceda4a78 block 5588501 inputs 2 pool 63 -> 1,033 fee 0.529127  metadata {"100100": {"name": "Opener"}}
+  submit  78ecd63f9bd8f5ba696186374176514eecde6ef9a72d2912f352a93d03a02eef block 5588504 inputs 2 pool 1,033 -> 33 fee 0.532339
+          Info Action, deposit, address and hash of the document match the link
+  pledged 1,000 by 2 | repaid 0 | exact: deposit held by the ledger

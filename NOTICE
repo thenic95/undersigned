@@ -1,0 +1,17 @@
+Undersigned, contract and library
+Copyright 2026 Nicolas Cerny
+
+This product is licensed under the Apache License, Version 2.0 (see LICENSE).
+The contract in cosponsor/ is licensed under the MIT License (see
+cosponsor/LICENSE).
+
+It is a modified part of:
+
+DRepTalk
+Copyright 2026 DRepTalk contributors
+
+which is licensed under the Apache License, Version 2.0. CHANGES.md lists the
+files that were changed.
+
+Attribution notices for third-party components are listed in
+THIRD-PARTY-NOTICES.md.

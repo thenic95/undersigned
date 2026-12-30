@@ -1,0 +1,9 @@
+node_modules/
+cosponsor/build/
+cosponsor/artifacts/
+cosponsor/plutus.json
+*.skey
+*.tx
+*.signed
+.env*
+*.log
