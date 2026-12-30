@@ -60,7 +60,7 @@ describe('pass-through API',()=>{
     const send=vi.fn(async(_url:string|URL|Request,_init?:RequestInit)=>new Response('{}'));
     const res=await proxy(post({read:'document',cid}),{...env,KOIOS_API_KEY:'secret'},open,send);
     expect(await res.text()).toBe('{}');
-    expect(send.mock.calls[0][0]).toBe(`https://ipfs.blockfrost.dev/ipfs/${cid}`);
+    expect(send.mock.calls[0][0]).toBe(`https://ipfs.filebase.io/ipfs/${cid}`);
     let tries=0;
     const second=await proxy(post({read:'document',cid:await named('text')}),env,open,async()=>++tries===1?new Response('busy',{status:429}):new Response('text'));
     expect([await second.text(),tries]).toEqual(['text',2]);

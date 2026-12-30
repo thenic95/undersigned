@@ -243,9 +243,9 @@ describe('documents', () => {
     const second = await ask({ read: 'document', cid: right });
     expect([await second.text(), second.headers.get('x-shared'), second.headers.get('content-type')]).toEqual([DOCUMENT, 'hit', 'text/plain; charset=utf-8']);
     expect(calls).toHaveLength(1);
-    // A gateway answers something else, such as a notice. That is no document.
+    // Both gateways answer something else, such as a notice. That is no document.
     expect((await ask({ read: 'document', cid })).status).toBe(424);
-    expect(calls).toHaveLength(4);
+    expect(calls).toHaveLength(3);
   });
   it('under an older name are recognised as well, and never kept when they are not', async () => {
     // The same bytes in a record around them: `ipfs add` without options.
@@ -261,9 +261,9 @@ describe('documents', () => {
     await ask({ read: 'document', cid: hello });
     expect((await ask({ read: 'document', cid: hello })).headers.get('x-shared')).toBe('hit');
   });
-  it('come from the next gateway when one has a page of its own', async () => {
+  it.each([['a notice', '<html>We have moved.</html>'], ['a large page', 'x'.repeat(40_000)]])('come from the next gateway when one has %s of its own', async (_what, wrong) => {
     const right = await nameOf(utf8(DOCUMENT));
-    const pages = ['<html>We have moved.</html>', 'x'.repeat(40_000), DOCUMENT];
+    const pages = [wrong, DOCUMENT];
     let asked = 0;
     const { ask, kept } = site(0, async () => {
       const page = pages[asked++];
@@ -271,7 +271,7 @@ describe('documents', () => {
       return new Response(page, { headers: page.length > 32_768 ? { 'content-length': String(page.length) } : {} });
     });
     expect(await (await ask({ read: 'document', cid: right })).text()).toBe(DOCUMENT);
-    expect([asked, kept.size]).toEqual([3, 1]);
+    expect([asked, kept.size]).toEqual([2, 1]);
   });
   it('that are too large, empty or break off are neither passed on nor kept', async () => {
     const broken = () => new ReadableStream({ start(c) { c.enqueue(utf8('{"half')); c.error(Error('gone')); } });

@@ -188,8 +188,8 @@ async function upstream(url, init) {
   if (upstreamDown) return new Response('down', { status: 503 });
   const u = new URL(url);
   // The first gateway fails, so the test also covers the next one.
-  if (u.hostname === 'ipfs.blockfrost.dev') return new Response('busy', { status: 429 });
-  if (u.hostname === 'ipfs.filebase.io') {
+  if (u.hostname === 'ipfs.filebase.io') return new Response('busy', { status: 429 });
+  if (u.hostname === 'gateway.pinata.cloud') {
     const text = documents.get(u.pathname.slice(6));
     return text === undefined ? new Response('missing', { status: 404 }) : new Response(text);
   }

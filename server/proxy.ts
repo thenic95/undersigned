@@ -22,10 +22,9 @@ export type Limit = (key: string) => Promise<boolean>;
 
 const KOIOS = 'https://preprod.koios.rest/api/v1';
 // Public gateways, tried in order. The browser checks the document against its
-// frozen hash, so none of them is trusted. On 29 December 2026 ipfs.io answered
-// every request with 429.
+// frozen hash, so none of them is trusted. On 30 December 2026 ipfs.io, dweb.link
+// and w3s.link answered every request with 429, and Blockfrost is closing its own.
 const GATEWAYS = [
-  'https://ipfs.blockfrost.dev/ipfs',
   'https://ipfs.filebase.io/ipfs',
   'https://gateway.pinata.cloud/ipfs',
 ];
