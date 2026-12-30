@@ -1,6 +1,6 @@
 {
   "about": "SHA-256 of every file here. `digest` is the SHA-256 of these lines: hash, two spaces, path. The site names the commit and the digest it was built from.",
-  "digest": "9710460de5cad7565eaed0c4bf40c55252547d25f9df39c8393f7df0992b37ca",
+  "digest": "1db02fa397cfb43037c34ca45aa1f9f80c4800b53ba1a4a7f314e95f5382cbc7",
   "files": {
     ".github/workflows/check.yml": "b779b10af23ec7d16653dd5b4cfbe68cb9355976aca6b9e6863fbc92a4b483bb",
     ".gitignore": "587a4db1ab8c739cf7d0c0c7d5493be4b7e4fd6625d6cb6d526eb581acb27345",
@@ -89,7 +89,7 @@
     "src/lib/cosponsor/cbor.test.ts": "90701be659f4d284a8ed0bec336a14a714e0d6bbe677e59998a077279ee98250",
     "src/lib/cosponsor/cbor.ts": "25b5217c5927709f944bf5288a31628b6aafd2db587903b9696e9f95089e3e85",
     "src/lib/cosponsor/chain.test.ts": "b8e97e3f12872828cf76a83319b64763b4863e4c51585ddc17916b3680961340",
-    "src/lib/cosponsor/chain.ts": "afa4415115ca11487bff1a1d89c9b4c94527914c9970c36a2ff1f4116ef6bbeb",
+    "src/lib/cosponsor/chain.ts": "b6396c67eb80a0dbabd57ed748c7997a1325d9f7c47a076fafec2b7d83025150",
     "src/lib/cosponsor/client.ts": "83fc6f6b514e6e526d119d96b37d807ecfda06293d792e801c7d738f28acd835",
     "src/lib/cosponsor/contract/attacks.test.ts": "2f8c0e6a35be1d25ecc8b785f7c096f2c774ca604d903cb9d4d21bcefb5ea4aa",
     "src/lib/cosponsor/contract/helpers.ts": "aede7ed2dc14a3c2c383feb0f87d6264206d22020f755cbc7a774738cff8849b",
@@ -105,7 +105,7 @@
     "src/lib/cosponsor/link.ts": "09eeeaf203a79009f4f1ed9717faea3b652468835f4d45c96a5f469962c941e4",
     "src/lib/cosponsor/listing.test.ts": "9082fd3a4c1169fbb7b6da0250fc024c0275cea188509bfd71d011eb99fc0849",
     "src/lib/cosponsor/listing.ts": "64ded3b3a1628f8973beb2702120e2fa9ec22d70712ebe9a7979ae8084485838",
-    "src/lib/cosponsor/live.test.ts": "cb67e417992e0c7f2b890bdc584a571cf469825ac64fcf2a79737c57a225c295",
+    "src/lib/cosponsor/live.test.ts": "d2405b8d93bd0ef47309dcf1ef5dfb5027edf47e082c7d29975ac0c7a15af514",
     "src/lib/cosponsor/live.ts": "b34684031f641a23bdede5f0f71bab502666a660c6f79524150b636c6a234840",
     "src/lib/cosponsor/localLedger.test.ts": "b27ebb11e542911a5999beaa7cc42f4d936b90601993c624b39d6ba52d9832f1",
     "src/lib/cosponsor/name.test.ts": "455408c71205fb1305682e3d0f7ecbffaadebd60ee2435f24fdfc6cf7e18b8d6",

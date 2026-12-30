@@ -47,7 +47,7 @@ describe('check before the wallet prompt',()=>{
     a.l.next(pledge(2,10000000n));
     await expect(evaluateLive(a.review,a.chain,a.local)).rejects.toThrow('Someone else changed');
     const b=setup(); b.state.spent=true;
-    await expect(evaluateLive(b.review,b.chain,b.local)).rejects.toThrow('Wallet input unavailable');
+    await expect(evaluateLive(b.review,b.chain,b.local)).rejects.toThrow('still catching up');
     const d=setup(); d.l.h.slot=slot+91;
     vi.spyOn(Date,'now').mockReturnValue(preprodMs(slot+91));
     await expect(evaluateLive(d.review,d.chain,d.local)).rejects.toThrow('too old');

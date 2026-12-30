@@ -490,10 +490,14 @@ export async function verifyCoins(api: Koios, coins: Coin[]) {
     .parse(await api('utxo_info', { _utxo_refs: coins.map(x => x.ref), _extended: true }));
   for (const coin of coins) {
     const row = rows.find(x => `${x.tx_hash}#${x.tx_index}` === coin.ref);
+    // Right after it has started, a wallet can still offer what it has spent.
+    // Seen with real Eternl on 30 December 2026.
     check(
-      row &&
-        !row.is_spent &&
-        !row.asset_list?.length &&
+      row && !row.is_spent,
+      'Your wallet is still catching up with the blockchain. Nothing was signed. Wait half a minute, then try again.',
+    );
+    check(
+      !row.asset_list?.length &&
         !row.datum_hash &&
         !row.reference_script &&
         BigInt(row.value) === coin.amount &&
