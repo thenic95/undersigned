@@ -21,6 +21,8 @@ const p = paramsSchema.parse(
   JSON.parse(readFileSync('cosponsor/evidence/preprod.json', 'utf8'))[0],
 );
 const slot = epochStart(p.epoch_no) + 1000;
+// Closer than a transaction is valid. So the deadline cuts it short, which costs
+// the contract a little more than one that ends before.
 const cutoffSlot = slot + 600;
 const addr = i => `00${i.toString(16).padStart(4, '0').repeat(14)}${'88'.repeat(28)}`;
 const s = {

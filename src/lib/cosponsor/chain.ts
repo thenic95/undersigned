@@ -316,7 +316,7 @@ export function phase(s: Snapshot, state: State, slot: number) {
       return 'Claimable';
   }
 }
-// Validity end of the confirmed submission. At most a few minutes after it, so
+// Validity end of the confirmed submission. At most 15 minutes after it, so
 // close to an epoch boundary the return date derived from it can be one epoch
 // late, never early.
 export function submissionTtl(raw: string) {
@@ -475,7 +475,13 @@ export async function head(api: Koios) {
   return { slot: tip.abs_slot, params: p, tip };
 }
 
-export async function verifyCoins(api: Koios, coins: Coin[]) {
+// What the chain says about outputs that a wallet offers. `gone`: spent, or not
+// known. Some wallets go on offering such ones: real Lace 2.5.3 did for more than
+// 25 minutes after a transaction had expired. The rest is not what the wallet
+// says, or not plain ada.
+export async function sortCoins(api: Koios, coins: Coin[]) {
+  const out = { usable: [] as Coin[], gone: [] as Coin[], other: [] as Coin[], known: false };
+  if (!coins.length) return out;
   const rows = z
     .array(
       refSchema.extend({
@@ -488,23 +494,30 @@ export async function verifyCoins(api: Koios, coins: Coin[]) {
       }),
     )
     .parse(await api('utxo_info', { _utxo_refs: coins.map(x => x.ref), _extended: true }));
+  out.known = rows.length > 0;
   for (const coin of coins) {
     const row = rows.find(x => `${x.tx_hash}#${x.tx_index}` === coin.ref);
-    // Right after it has started, a wallet can still offer what it has spent.
-    // Seen with real Eternl on 30 December 2026.
-    check(
-      row && !row.is_spent,
-      'Your wallet is still catching up with the blockchain. Nothing was signed. Wait half a minute, then try again.',
-    );
-    check(
+    if (!row || row.is_spent) out.gone.push(coin);
+    else if (
       !row.asset_list?.length &&
-        !row.datum_hash &&
-        !row.reference_script &&
-        BigInt(row.value) === coin.amount &&
-        row.address === encodeBech32('addr_test', bytes(coin.address)),
-      'Wallet input unavailable on Preprod or not pure ADA.',
-    );
+      !row.datum_hash &&
+      !row.reference_script &&
+      BigInt(row.value) === coin.amount &&
+      row.address === encodeBech32('addr_test', bytes(coin.address))
+    )
+      out.usable.push(coin);
+    else out.other.push(coin);
   }
+  return out;
+}
+// Right before a signature, everything has to be there.
+export async function verifyCoins(api: Koios, coins: Coin[]) {
+  const { gone, other } = await sortCoins(api, coins);
+  check(
+    !gone.length,
+    'Your wallet is still catching up with the blockchain. Nothing was signed. Wait one to three minutes, then try again.',
+  );
+  check(!other.length, 'Wallet input unavailable on Preprod or not pure ADA.');
 }
 // A missing projection or token alone is never permission to retry. An
 // opening must consume its unique seed. Check that seed *after* reading a

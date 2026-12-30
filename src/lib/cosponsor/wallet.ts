@@ -5,7 +5,7 @@ import { verifyEd25519 } from '../crypto/ed25519.js';
 import { ADDRESS, HASH, REF, ada, check, digest, encode, keyOf, preprodMs } from './campaign.js';
 import { decode } from './cbor.js';
 import { MORE, checkCosts, coinsOf, set, type Coin, type WalletInputs, type Preview } from './builder.js';
-import { assertFresh, json } from './chain.js';
+import { assertFresh, json, type sortCoins } from './chain.js';
 
 export const wallets = ['eternl', 'lace'] as const;
 export type WalletName = (typeof wallets)[number];
@@ -25,7 +25,8 @@ interface Extension {
 }
 // `spare`: further plain outputs, largest first. See gather().
 // `left`: how much is under another staking key, and not used. See inspect().
-export type Session = { api: Bridge; wallet: WalletInputs; name: WalletName; spare?: Coin[]; left?: bigint };
+// `gone`: how much the wallet offers that the chain doesn't have.
+export type Session = { api: Bridge; wallet: WalletInputs; name: WalletName; spare?: Coin[]; left?: bigint; gone?: bigint };
 
 export function coin(raw: string): Coin | null {
   // Anyone can send an output here. One that cannot be read is only left out.
@@ -92,6 +93,32 @@ async function ask<T>(step: Step, call: () => Promise<T>): Promise<T> {
 function elsewhere() {
   return 'Part of your test ADA is under another staking key than your wallet’s current address, and can’t be used here. Send it to your current address in two separate amounts, wait a minute, then try again.';
 }
+function outdated() {
+  return 'Your wallet still shows test ADA that is spent, or that comes from a transaction that didn’t go through. Reload the wallet or restart the browser, then try again.';
+}
+const sum = (list: Coin[]) => list.reduce((n, x) => n + x.amount, 0n);
+// One question to the chain names up to 17 outputs, see MAX_OUTPUTS in
+// server/proxy.ts. Few wallets have more. Then up to three travel together.
+const ASKED = 17;
+const LOOKED_AT = 3 * ASKED;
+// Asks the chain about outputs. Leaves out what doesn't exist there.
+export type Probe = (coins: Coin[]) => ReturnType<typeof sortCoins>;
+async function present(coins: Coin[], keep: string | undefined, probe: Probe) {
+  // The largest ones can be spent, and the smallest one that is enough becomes
+  // the collateral. Between them nothing is missed that would be chosen.
+  const small = coins.findLast(x => x.amount >= 5_000_000n);
+  const first = coins.filter(x => x.ref === keep || x === small);
+  const asked = [...first, ...coins.filter(x => !first.includes(x)).slice(0, LOOKED_AT - first.length)];
+  const parts = Array.from({ length: Math.ceil(asked.length / ASKED) }, (_, i) => asked.slice(i * ASKED, i * ASKED + ASKED));
+  const answers = await Promise.all(parts.map(probe));
+  const usable = new Set(answers.flatMap(x => x.usable));
+  // A testnet wallet may be set to Preview. Then nothing in it is known here.
+  check(
+    !asked.length || answers.some(x => x.known),
+    'Preprod knows none of the test ADA in your wallet. Check that the wallet is set to Preprod, not to Preview. If it is, reload it or restart the browser, then try again.',
+  );
+  return { coins: coins.filter(x => usable.has(x)), gone: sum(answers.flatMap(x => x.gone)) };
+}
 async function inspect(api: Bridge) {
   check((await ask('read', () => api.getNetworkId())) === 0, 'Select Preprod in your wallet. Mainnet is disabled.');
   if (api.cip142)
@@ -109,7 +136,6 @@ async function inspect(api: Bridge) {
   // show it. An address without a staking part is only this person's.
   const all = ((await ask('read', () => api.getUtxos())) ?? []).map(coin).filter((x): x is Coin => !!x);
   const coins = all.filter(x => ['', change.slice(58)].includes(x.address.slice(58)));
-  const sum = (list: Coin[]) => list.reduce((n, x) => n + x.amount, 0n);
   return { change, coins, left: sum(all) - sum(coins) };
 }
 export async function connect(
@@ -121,6 +147,7 @@ export async function connect(
   keep?: string,
   // Eternl offers it again after up to a minute.
   tries = 45,
+  probe?: Probe,
 ) {
   const ext = extensions?.[name];
   check(wallets.includes(name) && ext, 'Install or unlock the selected wallet.');
@@ -137,46 +164,63 @@ export async function connect(
   coins.sort((a, b) =>
     a.amount > b.amount ? -1 : a.amount < b.amount ? 1 : a.ref.localeCompare(b.ref),
   );
-  // Preserve the smallest usable collateral input, including when it is
-  // the only large UTxO and a smaller one can cover a claim's network fee.
-  const collateral = coins.findLast(x => x.amount >= 5_000_000n && x.ref !== keep);
   check(
     !keep || coins.some(x => x.ref === keep),
-    'Your wallet still holds the test ADA of your last transaction. Wait another minute, then try again.',
+    'Your wallet still holds the test ADA of your last transaction. Wait one to three minutes, then try again.',
   );
-  // How a wallet looks after the faucet.
+  const offered = coins;
+  let gone = 0n;
+  if (probe) ({ coins, gone } = await present(coins, keep, probe));
+  // A second try has to spend the same output as the first one, or both could
+  // count. If that one is spent, nobody here can tell by what. So never take
+  // another one in its place: the first try has to expire before.
   check(
-    coins.length !== 1 || coins[0].amount < 25_000_000n,
-    'This needs two separate amounts. Send 20 tADA to your own address, wait a minute, then try again.',
+    !keep || coins.some(x => x.ref === keep),
+    'The test ADA of your last transaction is spent, so that one may still count. Wait up to 15 minutes until it has expired, then look at the pledges again.',
   );
-  const funds = coins.find(x => (keep ? x.ref === keep : x.ref !== collateral?.ref));
-  check((funds && collateral) || left < 5_000_000n, elsewhere());
-  check(
-    funds && collateral,
-    'Keep two plain ADA outputs in the wallet, including at least 5 tADA for separate collateral.',
-  );
+  // Preserve the smallest usable collateral input, including when it is
+  // the only large UTxO and a smaller one can cover a claim's network fee.
+  const pair = (list: Coin[]) => {
+    const collateral = list.findLast(x => x.amount >= 5_000_000n && x.ref !== keep);
+    return { collateral, funds: list.find(x => (keep ? x.ref === keep : x.ref !== collateral?.ref)) };
+  };
+  const { funds, collateral } = pair(coins);
+  if (!funds || !collateral) {
+    // Say what would help. First: is it only what the chain doesn't have?
+    const all = pair(offered);
+    check(!all.funds || !all.collateral, outdated());
+    // How a wallet looks after the faucet.
+    check(
+      coins.length !== 1 || coins[0].amount < 25_000_000n,
+      'This needs two separate amounts. Send 20 tADA to your own address, wait a minute, then try again.',
+    );
+    check(left < 5_000_000n, elsewhere());
+    check(false, 'Keep two plain ADA outputs in the wallet, including at least 5 tADA for separate collateral.');
+  }
   const spare = coins.filter(x => x !== funds && x !== collateral);
-  return { api, wallet: { change, funds, collateral } as WalletInputs, name, spare, left };
+  return { api, wallet: { change, funds, collateral } as WalletInputs, name, spare, left, gone };
 }
 // Room for the fee and the change. The builder has the exact check.
 const MARGIN = 3_000_000n;
-// Add outputs, largest first, until they cover the amount. The first one stays:
+// Add outputs, largest first, until they cover the amount. All of them exist on
+// the chain, if connect() could ask. The first one stays:
 // it is what makes a retry and the lost transaction exclude each other.
-export function gather<T extends Pick<Session, 'wallet' | 'spare' | 'left'>>(session: T, amount: bigint): T {
+export function gather<T extends Pick<Session, 'wallet' | 'spare' | 'left' | 'gone'>>(session: T, amount: bigint): T {
   const { funds, collateral } = session.wallet;
   const need = amount + MARGIN;
   const more: Coin[] = [];
-  let sum = funds.amount;
+  let have = funds.amount;
   for (const x of (session.spare ?? []).slice(0, MORE)) {
-    if (sum >= need) break;
+    if (have >= need) break;
     more.push(x);
-    sum += x.amount;
+    have += x.amount;
   }
-  // Only if it would be enough with that.
-  check(sum >= need || sum + (session.left ?? 0n) < need, elsewhere());
+  // Say what would help: only if it would be enough with that.
+  check(have >= need || have + (session.gone ?? 0n) < need, outdated());
+  check(have >= need || have + (session.left ?? 0n) < need, elsewhere());
   check(
-    sum >= need,
-    `This needs about ${ada(need)} tADA. Your wallet can spend ${ada(sum)} tADA, next to ${ada(collateral.amount)} tADA that it has to keep as collateral.`,
+    have >= need,
+    `This needs about ${ada(need)} tADA. Your wallet can spend ${ada(have)} tADA, next to ${ada(collateral.amount)} tADA that it has to keep as collateral.`,
   );
   return more.length ? { ...session, wallet: { ...session.wallet, more } } : session;
 }
@@ -231,7 +275,8 @@ export async function withWitnesses(tx: Preview, witnessHex: string) {
 // `spends` is the campaign state output the transaction spends. An opening
 // spends none.
 // `funds` is the wallet output it spends.
-export type Pending = { txId: string; ttl: number; spends?: string; funds?: string };
+// `sent` is when, by the clock of this device.
+export type Pending = { txId: string; ttl: number; spends?: string; funds?: string; sent?: number };
 // Someone else changed the campaign first. The lost transaction and a retry that
 // spends the same wallet output exclude each other on the ledger, also after a
 // rollback and also when the chain data is wrong. So nobody can pledge twice.
@@ -272,7 +317,8 @@ export function getPending(storage: Storage, id: string): Pending | null {
       Number.isSafeInteger(p.ttl) &&
       p.ttl > 0 &&
       (p.spends === undefined || REF.test(p.spends)) &&
-      (p.funds === undefined || REF.test(p.funds)),
+      (p.funds === undefined || REF.test(p.funds)) &&
+      (p.sent === undefined || Number.isSafeInteger(p.sent)),
     'Unreadable pending record. Check your wallet history first.',
   );
   return {
@@ -280,6 +326,7 @@ export function getPending(storage: Storage, id: string): Pending | null {
     ttl: p.ttl,
     ...(p.spends ? { spends: p.spends as string } : {}),
     ...(p.funds ? { funds: p.funds as string } : {}),
+    ...(p.sent ? { sent: p.sent as number } : {}),
   };
 }
 // A transaction can disappear after the first block in which we see it.
@@ -377,7 +424,7 @@ export async function signAndRelay(
     const opening = seed && getPending(store, seed);
     check(
       !opening || opening.ttl <= slot,
-      'An earlier opening is still pending. Wait a few minutes before retrying.',
+      'An earlier opening is still pending. Wait up to 15 minutes before retrying.',
     );
     check(
       tx.body.get(15n) === 0n &&
@@ -407,6 +454,7 @@ export async function signAndRelay(
     ttl: tx.ttl,
     ...(spends ? { spends } : {}),
     funds: wallet.funds.ref,
+    sent: Date.now(),
   };
   // If the relay response is lost, preserve this exact ID across reloads.
   store.setItem(pendingKey(id), json(p));

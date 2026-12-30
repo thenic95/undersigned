@@ -80,6 +80,13 @@ export interface WalletInputs {
   collateral: Coin;
   change: string;
 }
+// How long a transaction can still get into a block, in slots of one second. It
+// counts from the moment of the review, and signing may take up to three minutes
+// of it. When blocks are full, as on 30 December 2026, five minutes were not
+// enough. A longer time risks nothing: whatever changes in between makes the
+// transaction invalid before any fee. Its price is the wait for somebody whose
+// transaction got lost without another one going first, see blocked().
+export const VALIDITY = 900;
 export const MORE = 15;
 export const spends = (w: WalletInputs) => [w.funds, ...(w.more ?? [])];
 export const coinsOf = (w: WalletInputs) => [...spends(w), w.collateral];
@@ -159,7 +166,7 @@ export function buildAt(
   action: Action,
   now: number,
   budgets?: Budget[],
-  validitySlots = 300,
+  validitySlots = VALIDITY,
 ) {
   const { s } = c;
   const { current, params: p, slot, rewards } = ctx;

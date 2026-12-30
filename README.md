@@ -62,6 +62,7 @@ So a false answer can stop a payment or show a wrong number. It cannot send the 
 ### Known limits
 
 - **One transaction per block and campaign.** Two people who pledge at the same moment compete. One gets in, the other loses nothing and tries again.
+- **A transaction is valid for 15 minutes**, or until the deadline. When somebody fills the blocks, it can expire. Nothing is lost then, and you try again.
 - **100 people at most.** Each pledge is at least 1% of the deposit.
 - **Info Actions only.** The contract refuses every other governance action.
 - **The deposit is fixed when a campaign opens.** If the network changes it before the submission, the campaign cannot be submitted and everybody is refunded after the deadline.

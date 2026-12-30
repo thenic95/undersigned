@@ -4,10 +4,12 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { bytesToHex as hex, hexToBytes as bytes } from '../crypto/hex.js';
 import { c, ledger, slot } from './__tests__/example.js';
 import { bridge } from './__tests__/wallet.js';
-import { build } from './builder.js';
+import { VALIDITY, build } from './builder.js';
 import { campaign, encode, preprodMs, reference } from './campaign.js';
 import { connect, type Session, signAndRelay } from './wallet.js';
 
+// Open for a day, so that no deadline cuts a transaction short.
+const open24 = { ...c.s, cutoffSlot: slot + 86_400, cutoffMs: preprodMs(slot + 86_400) };
 // These tests compile the script several times. Allow for a busy machine.
 vi.setConfig({ testTimeout: 60_000 });
 beforeEach(() => {
@@ -22,7 +24,7 @@ it('locks a second opening from the same wallet output until the first has expir
   const { extensions, api } = bridge();
   const session = await connect('lace', extensions);
   const open = (nonce: string, at = slot) => {
-    const next = campaign({ ...c.s, nonce });
+    const next = campaign({ ...open24, nonce });
     const context = { ...ledger().context(), slot: at };
     const tx = build(next, context, session.wallet, { kind: 'create' });
     const send = () =>
@@ -47,7 +49,7 @@ it('locks a second opening from the same wallet output until the first has expir
 function wallet() {
   const b = bridge();
   const open = (session: Session, nonce: string, at = slot) => {
-    const next = campaign({ ...c.s, seed: session.wallet.funds.ref, nonce });
+    const next = campaign({ ...open24, seed: session.wallet.funds.ref, nonce });
     const context = { ...ledger().context(), slot: at };
     const tx = build(next, context, session.wallet, { kind: 'create' });
     const send = () =>
@@ -71,7 +73,7 @@ it('locks a second opening from another wallet output while the first is valid',
   expect(moved.wallet.funds.ref).not.toBe(c.s.seed);
   const second = w.open(moved, '22'.repeat(16));
   await expect(second.send()).rejects.toThrow(
-    'An earlier opening is still pending. Wait a few minutes before retrying.',
+    'An earlier opening is still pending. Wait up to 15 minutes before retrying.',
   );
   expect(w.api.signTx).toHaveBeenCalledOnce();
 });
@@ -83,12 +85,12 @@ it('ends the opening lock by the chain slot, not by a fast device clock', async 
   w.api.submitTx.mockRejectedValueOnce(new Error('timeout'));
   const first = w.open(await connect('lace', w.extensions), '11'.repeat(16));
   await expect(first.send()).rejects.toThrow('Relay confirmation unavailable.');
-  expect(first.tx.ttl).toBe(slot + 300);
+  expect(first.tx.ttl).toBe(slot + VALIDITY);
   const moved = await w.moveFunds();
   // 125 s later on chain the first opening is still valid.
   vi.mocked(Date.now).mockReturnValue(preprodMs(slot + 125) + fast);
   await expect(w.open(moved, '22'.repeat(16), slot + 125).send()).rejects.toThrow(
-    'An earlier opening is still pending. Wait a few minutes before retrying.',
+    'An earlier opening is still pending. Wait up to 15 minutes before retrying.',
   );
   vi.mocked(Date.now).mockReturnValue(preprodMs(first.tx.ttl) + fast - 60_000);
   await w.open(moved, '33'.repeat(16), first.tx.ttl).send();

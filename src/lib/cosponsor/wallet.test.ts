@@ -1,7 +1,10 @@
 // @vitest-environment happy-dom
 import { beforeEach, afterEach, describe, it, expect, vi } from 'vitest';
 import { Storage } from 'happy-dom';
-import { build } from './builder.js';
+import { encodeBech32 } from '../crypto/bech32.js';
+import { MAX_OUTPUTS } from '../../../server/proxy.js';
+import { build, coinsOf, type Coin } from './builder.js';
+import { sortCoins } from './chain.js';
 import { pilot } from './gate.js';
 import { bridge } from './__tests__/wallet.js';
 import { c, addr, cutoffSlot, ledger, pledge, slot } from './__tests__/example.js';
@@ -18,6 +21,7 @@ import {
   lockOnce,
   mayReplace,
   walletProblem,
+  type Probe,
   type WalletName,
 } from './wallet.js';
 
@@ -57,7 +61,7 @@ describe('T07 CIP-30 wallet doubles', () => {
       expect(api.signTx).toHaveBeenCalledWith(tx.unsigned, true);
       expect(api.submitTx).toHaveBeenCalledTimes(1);
       const stored = getPending(window.localStorage, c.id);
-      expect(stored).toEqual({ txId: tx.txId, ttl: tx.ttl, funds: c.s.seed });
+      expect(stored).toEqual({ txId: tx.txId, ttl: tx.ttl, funds: c.s.seed, sent: preprodMs(slot) });
       expect(onPending).toHaveBeenCalledWith(stored);
       await expect(send()).rejects.toThrow('A previous transaction is still pending.');
       const confirmed = reconcilePending(
@@ -88,6 +92,78 @@ describe('T07 CIP-30 wallet doubles', () => {
     expect(wallet.funds.amount).toBe(3_000_000n);
     api.getUtxos.mockResolvedValue([collateral, collateral]);
     await expect(connect('lace', extensions)).rejects.toThrow(/two plain ADA/);
+  });
+  // Real Lace 2.5.3 went on offering an output of an expired transaction for more
+  // than 25 minutes, and it was the largest one.
+  describe('outputs that the chain does not have', () => {
+    const ref = (i: number) => `${i.toString(16).padStart(2, '0').repeat(32)}#0`;
+    const offer = (...amounts: number[]) => {
+      const { api, payment, extensions } = bridge();
+      api.getUtxos.mockResolvedValue(amounts.map((x, i) => bytesToHex(encode([reference(ref(i)), [hexToBytes(payment), BigInt(x) * 1_000_000n]]))));
+      return extensions;
+    };
+    // A data service like Koios: no row for what it has never seen.
+    const chain = (state: (i: number) => object | null) => {
+      const asked: string[][] = [];
+      const probe = (coins: Coin[]) =>
+        sortCoins(async (_path, body) => {
+          const refs = (body as { _utxo_refs: string[] })._utxo_refs;
+          asked.push(refs);
+          return refs.flatMap(r => {
+            const more = state(Number.parseInt(r.slice(0, 2), 16));
+            const coin = coins.find(x => x.ref === r)!;
+            return more ? [{ tx_hash: r.slice(0, 64), tx_index: 0, is_spent: false, value: String(coin.amount), address: encodeBech32('addr_test', hexToBytes(coin.address)), asset_list: [], datum_hash: null, reference_script: null, ...more }] : [];
+          });
+        }, coins);
+      return { asked, probe };
+    };
+    const tada = (n: number) => BigInt(n) * 1_000_000n;
+    const use = (extensions: ReturnType<typeof offer>, probe: Probe, keep?: string) => connect('lace', extensions, keep, 1, probe);
+    it('are left out, with one question, and the others are used', async () => {
+      for (const lost of [() => null, () => ({ is_spent: true }), () => ({ value: '5' }), () => ({ asset_list: [{}] }), () => ({ datum_hash: 'aa' }), () => ({ address: 'addr_test1other' })]) {
+        const { asked, probe } = chain(i => (i === 0 ? lost() : {}));
+        const session = await use(offer(900, 300, 200, 10), probe);
+        expect([session.wallet.funds.amount, session.wallet.collateral.amount]).toEqual([tada(300), tada(10)]);
+        expect(coinsOf(gather(session, tada(400)).wallet).map(x => x.ref)).not.toContain(ref(0));
+        expect(asked.map(x => x.length)).toEqual([4]);
+      }
+      // Also when it would have been the collateral.
+      const { probe } = chain(i => (i === 3 ? null : {}));
+      expect((await use(offer(900, 300, 200, 10), probe)).wallet.collateral.amount).toBe(tada(200));
+    });
+    it('are asked for in groups that the server takes, and only as many as can be used', async () => {
+      const { asked, probe } = chain(() => ({}));
+      const session = await use(offer(...Array.from({ length: 80 }, (_, i) => 100 - i)), probe);
+      expect(asked.map(x => x.length)).toEqual([MAX_OUTPUTS, MAX_OUTPUTS, MAX_OUTPUTS]);
+      expect(new Set(asked.flat()).size).toBe(3 * MAX_OUTPUTS);
+      expect([session.wallet.funds.amount, session.wallet.collateral.amount]).toEqual([tada(100), tada(21)]);
+    });
+    it('are named only when they are what is missing', async () => {
+      const spent = 'Your wallet still shows test ADA that is spent';
+      const only = (...good: number[]) => chain(i => (good.includes(i) ? {} : { is_spent: true })).probe;
+      // Nothing or only one is left, although the wallet shows enough.
+      await expect(use(offer(900, 300), only())).rejects.toThrow(spent);
+      await expect(use(offer(900, 300, 10), only(1))).rejects.toThrow(spent);
+      const session = await use(offer(900, 300, 10), only(1, 2));
+      expect(() => gather(session, tada(500))).toThrow(spent);
+      // More than the wallet ever had.
+      expect(() => gather(session, tada(5000))).toThrow('This needs about');
+      // The wallet has too little by itself.
+      await expect(use(offer(3, 2), only(0))).rejects.toThrow('Keep two plain ADA outputs');
+      await expect(use(offer(900), only(0))).rejects.toThrow('two separate amounts');
+      // Not one of them is known. Then it may be the other test network.
+      await expect(use(offer(900, 300), chain(() => null).probe)).rejects.toThrow('not to Preview');
+    });
+    it('do not loosen the rule for a second try', async () => {
+      const all = offer(900, 300, 200, 10);
+      // The first try spent the third one. It is taken again, not a larger one.
+      const again = await use(all, chain(i => (i === 0 ? null : {})).probe, ref(2));
+      expect(again.wallet.funds.ref).toBe(ref(2));
+      expect(gather(again, tada(250)).wallet.funds.ref).toBe(ref(2));
+      // Spent or unknown by now: no other one takes its place, however large.
+      for (const lost of [null, { is_spent: true }, { value: '1' }])
+        await expect(use(all, chain(i => (i === 2 ? lost : {})).probe, ref(2))).rejects.toThrow('that one may still count');
+    });
   });
   it('says what to do when everything from the faucet is in one output', async () => {
     const { api, payment, extensions } = bridge();
@@ -220,6 +296,7 @@ describe('T07 CIP-30 wallet doubles', () => {
     expect(stored).toEqual({
       txId: tx.txId,
       ttl: tx.ttl,
+      sent: preprodMs(slot),
       spends: state,
       funds: session.wallet.funds.ref,
     });

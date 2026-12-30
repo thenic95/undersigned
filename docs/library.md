@@ -17,7 +17,7 @@ Nothing here is a stable API yet. Version numbers follow the contract.
 | `chain.ts` | Reads a campaign from its opening to now and recomputes every step: `readChain()`, `freeze()`, `bundle()`, `restore()` | That the data is on the chain, and that the newest steps are not left out. It only sees whether everything fits together |
 | `cbor.ts` | Reads the binary format of transactions. The ledger takes every length and number in several widths, so everything from the chain or a wallet is brought into one form first. Hashes always cover the original bytes | Nothing |
 | `client.ts` | `verifyView()` compares balances with the history. `prepare()` connects a wallet and builds a transaction. The rest talks to the older interface in DRepTalk and is only used by tests | The same as `chain.ts` |
-| `wallet.ts` | CIP-30: connect, choose outputs, check signatures, send. Remembers unconfirmed transactions | The wallet for its own outputs, which are then checked on the chain |
+| `wallet.ts` | CIP-30: connect, choose outputs, check signatures, send. Remembers unconfirmed transactions | The wallet for its own outputs. `sortCoins()` in `chain.ts` compares them with the chain first, because a wallet can be behind for a long time |
 | `evaluate.ts` | Runs the compiled contract on this machine | Nothing |
 | `live.ts` | Puts it all together for a site: `site()`. See below | The same as `chain.ts` |
 | `questions.ts` | Sends questions that come up at the same moment in one request | Nothing |
@@ -66,7 +66,7 @@ Other bundlers have their own way to get the address of a file. In Node pass the
 
 Repayments never ask for the document. It is `undefined` there. If a campaign takes no more pledges and nobody has its document, `readLive()` still opens it, with the text `UNREAD` from `proposal.ts` in its place.
 
-`onPending` gives you the transaction ID and the slot after which it can no longer confirm. The library keeps both in `localStorage`. After a transaction, read the campaign with `fresh`, then call `reconcilePending()` from `wallet.ts`. It clears the entry when the transaction confirmed or expired. Until then a second attempt is refused, so nobody pledges twice by accident. The one exception is a lost race: see `mayReplace()`. Before you tell somebody that a transaction is lost, check `doubtful()`. If it says yes, read again with `fresh`, because a shared answer may only be too old.
+`onPending` gives you the transaction ID and the slot after which it can no longer confirm. That is 15 minutes after the review, or the deadline if it comes first. When blocks are full, a transaction can need most of it. The library keeps both in `localStorage`, with the time it was sent. After a transaction, read the campaign with `fresh`, then call `reconcilePending()` from `wallet.ts`. It clears the entry when the transaction confirmed or expired. Until then a second attempt is refused, so nobody pledges twice by accident. The one exception is a lost race: see `mayReplace()`. Before you tell somebody that a transaction is lost, check `doubtful()`. If it says yes, read again with `fresh`, because a shared answer may only be too old.
 
 **What is never shared.** `openLive()`, `reviewLive()`, and `approveLive()` ask past every cache. `api` and `live` are the two data sources behind them, for your own calls to `chain.ts`: `api` may share, `live` never does.
 

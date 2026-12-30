@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { base32nopad, base58 } from '@scure/base';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { c, cutoffSlot, ledger, metadata, params, pledge, slot, wallet } from './__tests__/example';
+import { addr, c, cutoffSlot, ledger, metadata, params, pledge, slot, wallet } from './__tests__/example';
 import { bridge } from './__tests__/wallet';
 import { build } from './builder';
 import { campaign, preprodMs, total, type Action } from './campaign';
@@ -147,9 +147,9 @@ describe('the document at the address on the chain',()=>{
     const file=Buffer.from([8,2,18,...two(data.length),...data,24,...two(data.length)]);
     return base58.encode(Uint8Array.from([18,32,...createHash('sha256').update(Buffer.from([10,...two(file.length),...file])).digest()]));
   };
-  type Service={damaged?:number;at?:string;gateway?:()=>Response|Promise<Response>;pledged?:bigint;late?:boolean};
+  type Service={gone?:string[];pending?:(ref:string)=>object;damaged?:number;at?:string;gateway?:()=>Response|Promise<Response>;pledged?:bigint;late?:boolean};
   // A campaign on a service that answers everything, and a wallet.
-  async function page({at,gateway=()=>new Response(text),pledged=0n,late=false,damaged=0}:Service){
+  async function page({at,gateway=()=>new Response(text),pledged=0n,late=false,damaged=0,gone=[],pending}:Service){
     vi.spyOn(Date,'now').mockReturnValue(preprodMs(late?cutoffSlot:slot));
     const b=bridge();
     vi.stubGlobal('window',{cardano:b.extensions});
@@ -170,6 +170,7 @@ describe('the document at the address on the chain',()=>{
         status:{paused:false},params:[params],tip:[{abs_slot:late?cutoffSlot:slot,epoch_no:params.epoch_no,hash:'55'.repeat(32),block_height:1}],
         states:[{address:own.address,tx_hash:txs.at(-1)!.txId,tx_index:0,is_spent:false,value:String(33_000_000n+total(state))}],
         account:[{stake_address:own.reward,status:'registered',rewards_available:'0'}],
+        outputs:[wallet.funds,wallet.collateral].filter(x=>!gone.includes(x.ref)).map(x=>({tx_hash:x.ref.slice(0,64),tx_index:0,is_spent:false,value:String(x.amount),address:encodeBech32('addr_test',hexToBytes(b.payment)),asset_list:[],reference_script:null,datum_hash:null})),
         history:txs.map(x=>({tx_hash:x.txId})).reverse(),transactions:txs.map(x=>({tx_hash:x.txId,cbor:x.unsigned})),
       };
       if(read==='transactions'&&damaged-->0)return new Response(json(txs.map(x=>({tx_hash:x.txId,cbor:x.unsigned.replace('581c','581d')}))));
@@ -180,10 +181,10 @@ describe('the document at the address on the chain',()=>{
       if(read!=='many')return answer(read);
       return new Response(`[${(await Promise.all(ask.map(async(x:{read:string})=>`{"status":200,"body":${await (await answer(x.read)).text()}}`))).join(',')}]`);
     }) as unknown as typeof fetch;
-    const s=site({enabled:true,evaluate:async()=>{},send,wait:50,storage:()=>({getItem:()=>null}) as unknown as Storage});
+    const s=site({enabled:true,evaluate:async()=>{},send,wait:50,storage:()=>({getItem:()=>pending?json(pending(txs[0].txId)):null}) as unknown as Storage});
     const review=(kind:Exclude<Action['kind'],'create'>,linked:Proposal|undefined=p)=>
       s.reviewLive(own,kind,'lace',kind==='pledge'?200_000_000n:undefined,b.payment,linked);
-    return {...s,own,asked,review};
+    return {...s,own,asked,review,wallet:b.api};
   }
   afterEach(()=>vi.unstubAllGlobals());
   it('knows the address of a text without asking anyone',async()=>{
@@ -280,5 +281,43 @@ describe('the document at the address on the chain',()=>{
     const y=await page({damaged:4});
     await expect(y.readLive(y.own.s,p)).rejects.toThrow('missing some transactions');
     expect((await y.readLive(y.own.s,p)).c.id).toBe(y.own.id);
+  });
+});
+describe('a retry after a lost race',()=>{
+  // Someone else went first, and this browser remembers its own try.
+  it('never takes another wallet output, whatever the service says',async()=>{
+    vi.spyOn(Date,'now').mockReturnValue(preprodMs(slot));
+    const l=ledger();
+    l.next({kind:'create'});
+    const opened=`${l.txs[0].txId}#0`;
+    l.next(pledge(7,50_000_000n));
+    const b=bridge();
+    vi.stubGlobal('window',{cardano:b.extensions});
+    const mine={txId:'aa'.repeat(32),ttl:slot+500,spends:opened,funds:wallet.collateral.ref};
+    let gone:string[]=[];
+    const send=(async(_:unknown,init:{body:string})=>{
+      const {read,ask}=JSON.parse(init.body);
+      const rows=async(x:{read:string;hashes?:string[];refs?:string[]})=>{
+        if(x.read==='status')return {paused:false};
+        if(x.read==='document')return {};
+        if(x.read==='outputs')return x.refs!.filter(r=>!gone.includes(r)).map(r=>({tx_hash:r.slice(0,64),tx_index:0,is_spent:false,value:String(r===wallet.funds.ref?wallet.funds.amount:wallet.collateral.amount),address:encodeBech32('addr_test',hexToBytes(b.payment)),asset_list:[],reference_script:null,datum_hash:null}));
+        const path={tip:'tip',params:'epoch_params?limit=1',states:'asset_utxos',account:'account_info',history:'asset_txs?',transactions:'tx_cbor'}[x.read]!;
+        return l.api(path,{_tx_hashes:x.hashes});
+      };
+      if(read!=='many')return new Response(json(await rows(JSON.parse(init.body))));
+      return new Response(`[${(await Promise.all(ask.map(async(x:{read:string})=>`{"status":200,"body":${json(await rows(x))}}`))).join(',')}]`);
+    }) as unknown as typeof fetch;
+    const s=site({enabled:true,evaluate:async()=>{},send,wait:20,storage:()=>({getItem:(k:string)=>k.endsWith(c.id)?json(mine):null}) as unknown as Storage});
+    const retry=()=>s.reviewLive(c,'refund','lace',undefined,addr(7)).then(r=>r.wallet.funds.ref,e=>e.message as string);
+    vi.spyOn(Date,'now').mockReturnValue(preprodMs(cutoffSlot));
+    l.h.slot=cutoffSlot;
+    // The larger one would be the usual choice.
+    expect(await retry()).toBe(wallet.collateral.ref);
+    gone=[wallet.collateral.ref];
+    expect(await retry()).toContain('that one may still count');
+    // Only the others are missing: then the retry has no collateral, and says why.
+    gone=[wallet.funds.ref];
+    expect(await retry()).toContain('Your wallet still shows test ADA that is spent');
+    vi.unstubAllGlobals();
   });
 });

@@ -9,7 +9,7 @@ import {
   FUNDING_EPOCHS, RESERVE, campaign, check, closable, digest, epochOf, epochStart, openable, preprodMs, toSlot, utf8, type Action, type Campaign,
 } from './campaign.js';
 import {
-  UnconfirmedOpening, assertFresh, context, freeze, genuine, head, json, newNonce, readChain, unspentSeed, verifyCoins,
+  UnconfirmedOpening, assertFresh, context, freeze, genuine, head, json, newNonce, readChain, sortCoins, unspentSeed, verifyCoins,
   type Koios, type RecordView,
 } from './chain.js';
 import { build, checkCosts, coinsOf, verifyEvaluation, type Context, type Preview, type WalletInputs } from './builder.js';
@@ -19,7 +19,7 @@ import { listOpen } from './listing.js';
 import { together } from './questions.js';
 import { UNREAD, metadataOf, names, type Proposal } from './proposal.js';
 import {
-  connect, gather, getPending, overtaken, signAndRelay, type Pending, type Session, type WalletName,
+  connect, gather, getPending, overtaken, signAndRelay, type Pending, type Probe, type Session, type WalletName,
 } from './wallet.js';
 import { mapOgmiosEvaluation } from '../governance/evaluateContract.js';
 
@@ -338,15 +338,17 @@ export function site({
     });
   };
 
+  // Which outputs of a wallet really exist, asked past every cache. Wallets can
+  // be behind for a long time.
+  const probe: Probe = coins => sortCoins(live, coins);
   async function openLive(p: Proposal, cutoff: number, url: string, name: WalletName): Promise<LiveReview> {
     check(CID_URL.test(url), 'Enter the ipfs:// address of the pinned document.');
     check(!(await paused()), 'New funding is paused.');
-    const connected = await connect(name);
+    const connected = await connect(name, undefined, undefined, undefined, probe);
     const { slot, params } = await head(live);
     check(cutoff > slot, 'Select a future cutoff.');
     const session = gather(connected, RESERVE + BigInt(params.key_deposit));
     const { wallet } = session;
-    await verifyCoins(live, coinsOf(wallet));
     const c = freeze(params, wallet.funds.ref, 'standalone', url, metadataOf(p), cutoff, wallet.change, newNonce());
     openable(c.s);
     const metadata = await document(c, undefined, true);
@@ -381,7 +383,7 @@ export function site({
     // After losing a race, spend the same wallet output again. See mayReplace().
     const last = getPending(storage(), c.id);
     const keep = last && overtaken(last, model.history) ? last.funds : undefined;
-    const { session, tx, action } = await prepare(c, model.metadata, model.ctx, name, kind, pledge, payee, keep, signer);
+    const { session, tx, action } = await prepare(c, model.metadata, model.ctx, name, kind, pledge, payee, keep, signer, probe);
     checkCosts(tx);
     return { model, session, tx, action, wallet: session.wallet, ...(found ? { document: found } : {}) };
   }

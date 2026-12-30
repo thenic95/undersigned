@@ -176,7 +176,8 @@ function koios(path, body) {
   }
   if (path === 'tx_cbor') return txs.filter(t => body._tx_hashes.includes(t.hash)).map(t => ({ tx_hash: t.hash, cbor: t.cbor }));
   if (path === 'utxo_info')
-    return body._utxo_refs.map(ref => {
+    // It leaves out what it has never seen.
+    return body._utxo_refs.filter(ref => utxos.has(ref) || spent.has(ref)).map(ref => {
       const o = utxos.get(ref);
       return { tx_hash: ref.slice(0, 64), tx_index: Number(ref.slice(65)), is_spent: spent.has(ref), address: o ? textAddress(field(o, 0)) : '',
         value: String(o ? lovelaceOf(o) : 0n), asset_list: [], datum_hash: null, reference_script: null };
@@ -218,6 +219,8 @@ const control = {
     const hash = digest(Transaction.extractBodyBytes(bytes(tx)));
     return hex(encode(new Map([[0n, set([[pub, ed25519.sign(bytes(hash), secret)]])]])));
   },
+  // An output that a wallet offers and the chain doesn't have.
+  drop: ({ ref }) => { utxos.delete(ref); },
   lose: () => { loseNext = true; },
   late: ({ value }) => { historyLate = value; },
   // What visitors share is gone, as after a few minutes.
