@@ -17,6 +17,11 @@ import {
 } from '../../src/lib/cosponsor/campaign.ts';
 import { paramsSchema, verifyEvaluation } from '../../src/lib/cosponsor/builder.ts';
 
+// What decides these transactions. `max_val_size` is read since 30 December 2026.
+// It only limits how many tokens fit into one output, and there are none here. So
+// a recording from before stays the recording of exactly these transactions.
+const deciding = params => Object.fromEntries(Object.entries(params).filter(([name]) => name !== 'max_val_size'));
+
 export async function runExamples({
   network,
   endpoint,
@@ -173,7 +178,7 @@ export async function runExamples({
     endpoint,
     tip,
     templateHash: c.templateHash,
-    paramsDigest: digest(utf8(JSON.stringify(params))),
+    paramsDigest: digest(utf8(JSON.stringify(deciding(params)))),
     results,
   };
 

@@ -468,7 +468,7 @@ export function buildAt(
 export type Preview = ReturnType<typeof build>;
 
 // Prices come from the chain data provider. The most expensive step of a site is
-// a pledge as number 100, about 1.2 tADA with 16 inputs and a long name. Well
+// a pledge as number 100. With as many inputs as fit it stays under 1.3 tADA. Well
 // above that, assume a wrong price. See hostile.test.ts.
 export function checkCosts(tx: Preview) {
   check(
