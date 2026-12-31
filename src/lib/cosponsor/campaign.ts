@@ -397,6 +397,9 @@ export function pledgeRange(s: Snapshot, state: State, newKey: boolean) {
   return { exact, from, to: to >= from ? to : null };
 }
 export type PledgeRange = ReturnType<typeof pledgeRange>;
+// The same for an address, which may be in the circle already.
+export const rangeFor = (s: Snapshot, state: State, address: string) =>
+  pledgeRange(s, state, !state.credits.some(x => keyOf(x.address) === keyOf(address)));
 export const allows = (r: PledgeRange, n: bigint) =>
   !!r && (n === r.exact || (r.to !== null && n >= r.from && n <= r.to));
 

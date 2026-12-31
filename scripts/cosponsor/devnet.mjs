@@ -39,7 +39,7 @@ import {
   locked,
   snapshotSchema,
 } from '../../src/lib/cosponsor/campaign.ts';
-import { buildAt, set } from '../../src/lib/cosponsor/builder.ts';
+import { buildAt, coinOutput, set, value } from '../../src/lib/cosponsor/builder.ts';
 import {
   bundle,
   json,
@@ -53,6 +53,7 @@ import {
 import { runCli } from './commands.mjs';
 import { recoveryFiles, rehearse } from './hundred.mjs';
 import { encodeBech32 } from '../../src/lib/crypto/bech32.ts';
+import { blake2b224 } from '../../src/lib/crypto/blake.ts';
 import { bytesToHex as hex, hexToBytes as bytes } from '../../src/lib/crypto/hex.ts';
 
 // Change only the disposable ledger clock. Both profiles must wait for the
@@ -368,6 +369,9 @@ ledger: try {
   let initialRef;
   // One more than the cap competes for the last slot.
   const count = hundred ? CAP + 1 : 8;
+  // A script that asks for nothing: all of no conditions.
+  const free = [1n, []];
+  const policy = hex(blake2b224(Uint8Array.from([0, ...encode(free)])));
   for (let i = 1; i <= count; i++) {
     const root = `local/utxo-keys/utxo${i}`;
     if (!existsSync(join(dir, root, 'utxo.vkey'))) {
@@ -404,9 +408,11 @@ ledger: try {
         BigInt(count - 1) * share -
         1000000n;
     }
-    initialOutputs.push([bytes(address), funds], [bytes(address), collateral]);
+    // Wallet 4 has tokens next to its test ADA. Everybody may make them here.
+    const tokens = !hundred && i === 4 ? { [policy + '746f6b656e']: 5n, [policy]: 1n } : undefined;
+    initialOutputs.push(coinOutput({ address, amount: funds, tokens }), [bytes(address), collateral]);
     wallets.push({
-      funds: { address, amount: funds },
+      funds: { address, amount: funds, ...(tokens ? { tokens } : {}) },
       collateral: { address, amount: collateral },
       change: address,
     });
@@ -416,12 +422,24 @@ ledger: try {
     [1n, initialOutputs],
     [2n, 1000000n],
   ]);
+  const minted = wallets.find(w => w.funds.tokens)?.funds.tokens;
+  if (minted) initialBody.set(9n, value(0n, minted)[1]);
   const initialId = digest(encode(initialBody));
-  await submit(hex(encode([initialBody, new Map(), true, null])), [1], initialId);
+  await submit(hex(encode([initialBody, new Map(minted ? [[1n, set([free])]] : []), true, null])), [1], initialId);
   wallets.forEach((w, i) => {
     w.funds.ref = `${initialId}#${2 * i}`;
     w.collateral.ref = `${initialId}#${2 * i + 1}`;
   });
+
+  // How a wallet looks after the faucet: one output pays and is the collateral.
+  function single(w, on = true) {
+    const apart = w.apart ?? w.collateral;
+    Object.defineProperty(w, 'apart', { value: apart, enumerable: false, configurable: true });
+    if (on) Object.defineProperty(w, 'collateral', { get: () => w.funds, enumerable: true, configurable: true });
+    else Object.defineProperty(w, 'collateral', { value: apart, enumerable: true, configurable: true, writable: true });
+  }
+  const alone = w => w.collateral.ref === w.funds.ref;
+  if (!hundred) for (const i of [1, 3, 5]) single(wallets[i]);
 
   await until(async () => {
     try {
@@ -661,12 +679,19 @@ ledger: try {
       payoutAddresses: tx.payouts.map(x => x.address),
       directNodeCheck: recovering,
       rewards: Number(rewards),
+      singleOutput: alone(w),
+      tokens: Object.keys(tx.tokens).length,
     });
     assert.equal(BigInt(out.value.lovelace), locked(pool.c.s, tx.next));
     assert.equal(out.value[pool.c.id][''], 1);
     pool.current = { ref: `${tx.txId}#0`, state: readDatum(bytes(out.inlineDatumRaw), pool.c.s) };
     assert.deepEqual(pool.current.state, tx.next);
     w.funds = { ...w.funds, ref: `${tx.txId}#${1 + tx.payouts.length}`, amount: tx.changeAmount };
+    // The change has every token, by the node's own account.
+    const { lovelace, ...rest } = query('utxo', '--tx-in', w.funds.ref)[w.funds.ref].value;
+    assert.equal(BigInt(lovelace), tx.changeAmount);
+    const left = Object.entries(rest).flatMap(([id, names]) => Object.entries(names).map(([name, n]) => [id + name, BigInt(n)]));
+    assert.deepEqual(Object.fromEntries(left), w.funds.tokens ?? {});
     for (const [index, payout] of tx.payouts.entries()) {
       const ref = `${tx.txId}#${index + 1}`;
       const paid = query('utxo', '--tx-in', ref)[ref];
@@ -738,6 +763,7 @@ ledger: try {
       opener: pool.c.s.opener,
       closedBy: w.change,
       standalone,
+      singleOutput: alone(w),
       theftRejected: true,
       accountGone: true,
     };
@@ -826,6 +852,8 @@ ledger: try {
     break ledger;
   }
   const round = await fund([350n, 250n, 200n, 90n, 45n, 30n, 24n, 11n]);
+  // From here on wallet 1 has one output as well.
+  if (!hundred) single(wallets[0]);
   const proposed = await send(round, { kind: 'submit' });
   const gov = query('gov-state');
   write('gov.json', gov);
@@ -845,6 +873,8 @@ ledger: try {
     /unrelated or invalid/,
   );
   await assert.rejects(independent.inspect(timeout.c, round.receipts[0]), /unrelated or invalid/);
+  // And two again, so that every step happens both ways.
+  single(wallets[0], false);
   const short = await fund([130n, 125n]);
   await waitForSlot(timeout.c.s.cutoffSlot);
   for (const i of [0, 1])
@@ -866,7 +896,7 @@ ledger: try {
   assert.equal(returned, BigInt(round.c.s.target));
   await send(round, { kind: 'collect-return' }, 1, returned);
   console.log('Deposit credited and collected. Checking individual and batched claims.');
-  for (const group of [[7], [0], [2, 5], [1, 3, 4, 6]])
+  for (const group of [[7], [0], [2, 5], [3, 1, 4, 6]])
     await send(round, { kind: 'claim', keys: group.map(i => keyOf(wallets[i].change)) }, group[0]);
   assert.equal(round.current.state.stage, 'Closed');
   for (const pool of [round, timeout, short]) {
@@ -909,6 +939,12 @@ ledger: try {
   // arrive at the opener, and nothing may be left behind.
   for (const [i, pool] of [round, timeout, short].entries()) await finish(pool, 7 - i, i === 2);
   console.log('Three campaigns closed. The reserves are back with the opener.');
+  // Every step went through with one output for both, and one with tokens in it.
+  const steps = record.campaigns.flatMap(c => [...c.transactions, { ...c.closing, kind: 'close', tokens: 0 }]);
+  const both = new Set(steps.filter(t => t.singleOutput).map(t => t.kind));
+  assert.deepEqual([...both].sort(), ['claim', 'close', 'collect-return', 'create', 'pledge', 'refund', 'submit']);
+  assert.deepEqual([...new Set(steps.filter(t => t.singleOutput && t.tokens === 2).map(t => t.kind))].sort(), ['claim', 'pledge']);
+  console.log('One output was input and collateral at once in', steps.filter(t => t.singleOutput).length, 'of', steps.length, 'transactions.');
   checkLedger(record, round.c.templateHash, pp.maxTxSize);
   save('local', 'local-run');
   const totals = record.campaigns.map(c => c.settlement);

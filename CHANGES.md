@@ -7,16 +7,16 @@ The files here come from [thenic95/dreptalk.com at c22f0c1](https://github.com/t
 **Changed for this repository, by Nicolas Cerny:**
 
 - `cosponsor/`: `RECOVERY.md`, `aiken.toml`, `validators/campaign.ak`, `lib/pool.ak`, `lib/body.test.ak`, `lib/pool.test.ak`, and in `evidence/` the files `bounds.json`, `local.json`, `local-100.json`, `preprod-evaluation.json`
-- `scripts/cosponsor/`: `check-ledger.mjs`, `commands.mjs`, `devnet.mjs`, `hundred.mjs`, `independent.mjs`, `install-tools.sh`, `measure.mjs`, `package.mjs`, `run-local.mjs`, `synthetic-evaluation.mjs`
-- `src/lib/cosponsor/`: `builder.ts`, `campaign.ts`, `chain.ts`, `client.ts`, `errors.ts`, `wallet.ts`, `script.json`, `campaign.test.ts`, `guards.test.ts`, `wallet.test.ts`, `contract/attacks.test.ts`, `contract/rounds.test.ts`, `__tests__/example.ts`
+- `scripts/cosponsor/`: `check-ledger.mjs`, `commands.mjs`, `devnet.mjs`, `hundred.mjs`, `independent.mjs`, `install-tools.sh`, `local-budget.mjs`, `measure.mjs`, `package.mjs`, `run-local.mjs`, `standalone-test.mjs`, `synthetic-evaluation.mjs`
+- `src/lib/cosponsor/`: `builder.ts`, `campaign.ts`, `chain.ts`, `client.ts`, `errors.ts`, `wallet.ts`, `script.json`, `campaign.test.ts`, `chain.test.ts`, `guards.test.ts`, `wallet.test.ts`, `contract/attacks.test.ts`, `contract/helpers.ts`, `contract/rounds.test.ts`, `__tests__/example.ts`
 - `src/lib/governance/cip108Canonical.ts`: only the types and the static contexts are left
 
 **Taken over without changes:**
 
 - `LICENSE`
 - `cosponsor/`: `.gitignore`, `LICENSE`, `aiken.lock`, `lib/body.ak`, and in `evidence/` the files `preprod.json`, `tip.json`
-- `scripts/cosponsor/`: `blueprint.mjs`, `cli.mjs`, `local-budget.mjs`, `mutation.mjs`, `preprod-evaluation.mjs`, `properties.mjs`, `standalone-test.mjs`
-- `src/lib/cosponsor/`: `acceptance.ts`, `gate.ts`, `acceptance.test.ts`, `chain.test.ts`, `lifetime.test.ts`, `localLedger.test.ts`, `opening.test.ts`, `contract/helpers.ts`, `__tests__/wallet.ts`
+- `scripts/cosponsor/`: `blueprint.mjs`, `cli.mjs`, `mutation.mjs`, `preprod-evaluation.mjs`, `properties.mjs`
+- `src/lib/cosponsor/`: `acceptance.ts`, `gate.ts`, `acceptance.test.ts`, `lifetime.test.ts`, `localLedger.test.ts`, `opening.test.ts`, `__tests__/wallet.ts`
 - `src/lib/crypto/`: all four files
 - `src/lib/governance/`: `evaluateContract.ts`, `infoActionLimits.ts`, `infoActionMetadata.ts`
 

@@ -73,11 +73,11 @@ describe('answers that visitors share', () => {
   });
   it('never keeps wallet outputs or evaluations', async () => {
     const { ask, calls, kept } = site();
-    for (const input of [{ read: 'outputs', refs: [`${HASHES[0]}#1`] }, { read: 'evaluate', cbor: '84a0' }]) {
+    for (const input of [{ read: 'outputs', refs: [`${HASHES[0]}#1`] }, { read: 'unspent', addresses: [`addr_test1q${'q'.repeat(97)}`], offset: 0 }, { read: 'evaluate', cbor: '84a0' }]) {
       await ask(input);
       expect((await ask(input)).headers.get('x-shared')).toBe('no');
     }
-    expect(calls).toHaveLength(4);
+    expect(calls).toHaveLength(6);
     expect(kept.size).toBe(0);
   });
   it('never keeps errors, refusals or “not found”', async () => {

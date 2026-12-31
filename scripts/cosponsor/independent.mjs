@@ -11,7 +11,7 @@ import {
   reference,
 } from '../../src/lib/cosponsor/campaign.ts';
 import { assertFresh } from '../../src/lib/cosponsor/chain.ts';
-import { paramsSchema, verifyEvaluation } from '../../src/lib/cosponsor/builder.ts';
+import { coinsOf, paramsSchema, same, verifyEvaluation } from '../../src/lib/cosponsor/builder.ts';
 import { hexToBytes as bytes, bytesToHex as hex } from '../../src/lib/crypto/hex.ts';
 import { decodeBech32 } from '../../src/lib/crypto/bech32.ts';
 
@@ -111,33 +111,30 @@ export function sources({ kupo, ogmios, socket }, devnet = false) {
   }
   async function getCoin(ref) {
     const o = await unspent(ref);
-    check(
-      Object.keys(o.value).length === 1 && !o.datum && !o.datumHash && !o.script,
-      'Expected a plain ADA wallet input.',
+    check(!o.datum && !o.datumHash && !o.script, 'Choose an output without a datum or a script.');
+    const { ada, ...policies } = o.value;
+    const tokens = Object.entries(policies).flatMap(([policy, names]) =>
+      Object.entries(names).map(([name, n]) => {
+        // JSON.parse() rounds larger numbers.
+        check(Number.isSafeInteger(n) && n > 0, 'Choose an output with fewer of one token.');
+        return [policy + name, BigInt(n)];
+      }),
     );
     return {
       ref,
       address: rawAddress(o.address),
-      amount: BigInt(integer.positive().parse(o.value.ada.lovelace)),
+      amount: BigInt(integer.positive().parse(ada.lovelace)),
+      ...(tokens.length ? { tokens: Object.fromEntries(tokens) } : {}),
     };
   }
   async function walletInputs(fundsRef, collateralRef, change) {
-    check(
-      fundsRef && collateralRef && fundsRef !== collateralRef && change,
-      'Use two distinct inputs and a testnet change address.',
-    );
+    check(fundsRef && collateralRef && change, 'Name an output of your wallet and a testnet change address.');
     await head();
     const [funds, collateral] = await Promise.all([getCoin(fundsRef), getCoin(collateralRef)]);
     return { funds, collateral, change: rawAddress(change) };
   }
   async function verify(wallet) {
-    for (const coin of [wallet.funds, wallet.collateral]) {
-      const live = await getCoin(coin.ref);
-      check(
-        live.address === coin.address && live.amount === coin.amount,
-        'Wallet input does not match the live node.',
-      );
-    }
+    for (const coin of coinsOf(wallet)) check(same(await getCoin(coin.ref), coin), 'Wallet input does not match the live node.');
   }
   // Only collection reads the balance. Ogmios 7 omits an undelegated account,
   // so other actions must not need --socket for it.

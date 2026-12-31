@@ -30,8 +30,14 @@ const GATEWAYS = [
 ];
 const MAX_REQUEST = 40_000;
 export const MAX_DOCUMENT = 32_768;
-// The wallet outputs of one transaction: the first, up to 15 more, collateral.
+// Wallet outputs in one question. The page asks several for a wallet with more.
 export const MAX_OUTPUTS = 17;
+// Addresses of one wallet. Koios takes 5,120 bytes, and one has 111 of them here.
+export const MAX_ADDRESSES = 40;
+// Pages of 1,000 outputs each, in case somebody sends dust to an address.
+const UNSPENT_FROM = [0, 1000, 2000, 3000, 4000];
+// A full page has about 330 KB.
+const MAX_UNSPENT = 500_000;
 // Openings with the public label in one overview. See listing.ts.
 export const MAX_LISTED = 50;
 // The first page, and four more in case someone floods the label.
@@ -40,6 +46,9 @@ const ID = /^[0-9a-f]{56}$/;
 const HASH = /^[0-9a-f]{64}$/;
 const REF = /^[0-9a-f]{64}#(0|[1-9][0-9]{0,4})$/;
 const REWARD = /^stake_test1[02-9ac-hj-np-z]{40,60}$/;
+// Addresses of a payment key on a test network, with a staking key or without
+// any. Nobody can ask for contracts, for mainnet or for the oldest addresses.
+const ADDRESS = /^addr_test1(q[02-9ac-hj-np-z]{97}|v[02-9ac-hj-np-z]{52})$/;
 // A transaction has at most 16,384 bytes.
 const CBOR = /^([0-9a-f]{2}){1,16384}$/;
 export const CID = /^(Qm[1-9A-HJ-NP-Za-km-z]{44}|b[a-z2-7]{50,110})$/;
@@ -82,6 +91,14 @@ export function read(x: Record<string, unknown>): Read | null {
     case 'outputs':
       return list(x.refs, REF, MAX_OUTPUTS)
         ? { path: 'utxo_info', body: { _utxo_refs: x.refs, _extended: true } }
+        : null;
+    // Without what lies next to the ADA. The page asks for that by output.
+    case 'unspent':
+      return list(x.addresses, ADDRESS, MAX_ADDRESSES) && UNSPENT_FROM.includes(x.offset as number)
+        ? {
+            path: `address_utxos?select=tx_hash,tx_index,address,value,datum_hash,is_spent&order=tx_hash,tx_index&limit=1000&offset=${x.offset}`,
+            body: { _addresses: x.addresses, _extended: false },
+          }
         : null;
     case 'evaluate':
       return is(x.cbor, CBOR)
@@ -210,6 +227,10 @@ async function answer(input: Record<string, unknown>, env: ProxyEnv, ask: Ask, s
     // Only the browser's own transaction is in it.
     const evaluation = kind === 'evaluate' && res.status === 400;
     if ((!res.ok && !evaluation) || !res.body) return refused(res);
+    if (kind === 'unspent') {
+      const bytes = await upTo(MAX_UNSPENT, res.body);
+      return bytes ? send200(bytes, JSON_TYPE) : reply({ error: 'size' }, 502);
+    }
     // Pass the bytes on without reading what they say. Parsing a history here
     // would cost more CPU than the plan allows.
     if (!kept) return send200(res.body, JSON_TYPE);
@@ -228,10 +249,10 @@ async function answer(input: Record<string, unknown>, env: ProxyEnv, ask: Ask, s
 
 // Questions that come up at the same moment travel together, because every
 // request starts the Worker, and that may happen 100,000 times a day on the free
-// plan. The other three can be large or slow and travel alone.
+// plan. The others can be large or slow and travel alone.
 export const MAX_TOGETHER = 6;
-const ALONE = ['document', 'transactions', 'evaluate', 'many'];
-const RARE = ['transactions', 'outputs', 'history', 'evaluate'];
+const ALONE = ['document', 'transactions', 'evaluate', 'unspent', 'many'];
+const RARE = ['transactions', 'outputs', 'unspent', 'history', 'evaluate'];
 // The transactions a list names can come along, so nobody has to ask again. As
 // many as fit: 6 questions with 3 operations each, 16 looks, 1 question, 12 kept.
 const FOLLOWED = 16;

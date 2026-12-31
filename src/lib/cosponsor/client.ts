@@ -22,14 +22,14 @@ import { hexToBytes as bytes } from '../crypto/hex.js';
 import { paramsSchema, build, type Preview, type Context } from './builder.js';
 import { ERRORS } from './errors.js';
 import { assertFresh, event as readEvent, freeze, json, newNonce, type View } from './chain.js';
+import { creditedTo, pay } from './coins.js';
 import {
   connect,
-  gather,
   signAndRelay,
   sameWallet,
+  type Look,
   type Session,
   type Pending,
-  type Probe,
   type WalletName,
 } from './wallet.js';
 
@@ -196,33 +196,36 @@ export async function prepare(
   address?: string,
   keep?: string,
   signer?: string,
-  probe?: Probe,
+  look?: Look,
 ): Promise<Review> {
   if (kind === 'pledge' || kind === 'submit') plausible(c.s);
   if (kind === 'pledge') fundableAt(c.s);
-  const connected = await connect(name, undefined, keep, undefined, probe);
-  const session = kind === 'pledge' ? gather(connected, principal ?? 0n) : connected;
-  const destination = kind === 'pledge' ? session.wallet.funds.address : address;
-  const action: Action =
-    kind === 'pledge'
-      ? {
-          kind,
-          credit: { address: session.wallet.funds.address, amount: principal ?? 0n },
-          ...(signer ? { name: signer } : {}),
-        }
-      : kind === 'claim' || kind === 'refund'
-        ? { kind, keys: [(destination ?? '').slice(2, 58)] }
-        : { kind };
-  const tx = build(c, ctx, session.wallet, action);
+  const connected = await connect(name, undefined, keep, undefined, look);
+  const { purse } = connected;
+  const amount = kind === 'pledge' ? (principal ?? 0n) : 0n;
+  const { wallet, made } = pay(purse, ctx.params, kind, amount, w => {
+    const destination = kind === 'pledge' ? creditedTo(purse, w, ctx.current?.state.credits) : address;
+    const action: Action =
+      kind === 'pledge'
+        ? {
+            kind,
+            credit: { address: destination!, amount },
+            ...(signer ? { name: signer } : {}),
+          }
+        : kind === 'claim' || kind === 'refund'
+          ? { kind, keys: [(destination ?? '').slice(2, 58)] }
+          : { kind };
+    return { tx: build(c, ctx, w, action), action, destination };
+  });
   return {
     c,
     metadata,
-    session,
-    tx,
+    session: { ...connected, wallet },
+    tx: made.tx,
     slot: ctx.slot,
     ref: ctx.current?.ref,
-    action,
-    address: destination,
+    action: made.action,
+    address: made.destination,
   };
 }
 export async function openReview(

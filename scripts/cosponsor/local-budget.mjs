@@ -3,7 +3,7 @@
 import { strict as assert } from 'node:assert';
 import { readFileSync } from 'node:fs';
 import { encode, reference } from '../../src/lib/cosponsor/campaign.ts';
-import { stateOutput, verifyEvaluation } from '../../src/lib/cosponsor/builder.ts';
+import { coinOutput, coinsOf, stateOutput, verifyEvaluation } from '../../src/lib/cosponsor/builder.ts';
 import { hexToBytes as bytes } from '../../src/lib/crypto/hex.ts';
 import { Redeemer } from '@evolution-sdk/evolution';
 import {
@@ -18,8 +18,8 @@ initSync({
 export function localBudget(c, current, p, w, tx) {
   const preview = c.s.network === 'preview' && c.s.magic === 2;
   assert(preview || (c.s.network === 'preprod' && c.s.magic === 1), 'Expected testnet fixture.');
-  const refs = [reference(w.funds.ref), reference(w.collateral.ref)];
-  const outputs = [w.funds, w.collateral].map(x => [bytes(x.address), x.amount]);
+  const refs = coinsOf(w).map(x => reference(x.ref));
+  const outputs = coinsOf(w).map(coinOutput);
   if (current) {
     refs.push(reference(current.ref));
     outputs.push(stateOutput(c, current.state));

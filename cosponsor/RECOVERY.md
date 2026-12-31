@@ -38,14 +38,14 @@ If Kupo is unavailable, use **the campaign-only export** with `inspect`. It quer
 
 ## Supply fees without sharing keys
 
-Use two distinct, unspent ADA-only wallet outputs. One covers fees, possible minimum ADA increases and change. The other supplies collateral. Do not select an output with tokens, a datum or reference script. Use your own testnet payment key change address. You may need to split outputs first in your test wallet. Identify both original transaction hashes and output indices from your wallet or synced node. Replace the three shell variables below with public values. This command queries the node for the addresses and amounts.
+One unspent wallet output of 3 test ADA is enough for one payment. It covers fees, possible minimum ADA increases and change, and it is the collateral as well. The ledger only ever uses one of the two: if the contract refused the transaction after all, you would lose the collateral amount in the preview, and the rest would come back. Tokens in the output come back in the change and need more ADA with them. For a submission use one without tokens. Do not select an output with a datum or reference script. Use your own testnet payment key change address. Identify the original transaction hash and output index from your wallet or synced node. Replace the shell variables below with public values. This command queries the node for the address and amount. `--collateral` names a separate output for that purpose, if you want one. Every receipt says "use separate pure ADA inputs". That still works, and is no longer necessary. The text in receipts never changes, because the tool compares it.
 
 ```sh
-node recover.mjs wallet --funds "$FEE_TXID_INDEX" --collateral "$COLLATERAL_TXID_INDEX" \
+node recover.mjs wallet --funds "$FEE_TXID_INDEX" \
   --change "$CHANGE_ADDRESS" --out wallet.json
 ```
 
-The input format is `TXID#INDEX`. Alternatively write the file directly using raw address hex and decimal strings for lovelace. The placeholders below are deliberately invalid.
+The input format is `TXID#INDEX`. Alternatively write the file directly using raw address hex and decimal strings for lovelace. The placeholders below are deliberately invalid. An output with tokens also has `"tokens": { "<policy ID and name in hex>": "5" }`. For a single output write it twice, as `funds` and as `collateral`.
 
 ```json
 {

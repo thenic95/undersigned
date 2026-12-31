@@ -152,7 +152,7 @@ async function send(p, action, i = 0, rewards = 0n) {
   const { out, signed } = await relay(tx.unsigned, i + 1, tx.txId);
   const era = eraOf();
   assert.equal(before, era, 'The era changed during this step. Run it again.');
-  p.steps.push({ step: action.kind, era, hash: tx.txId, fee: Number(tx.fee) });
+  p.steps.push({ step: action.kind, era, hash: tx.txId, fee: Number(tx.fee), singleOutput: w.collateral.ref === w.funds.ref });
   console.log(`${p.name.padEnd(28)} ${era.padEnd(9)} ${action.kind}`);
   w.funds = { ...w.funds, ref: `${tx.txId}#${action.kind === 'close' ? 1 : 1 + tx.payouts.length}`, amount: tx.changeAmount };
   for (const raw of era === 'Dijkstra' ? [signed, inBlock(signed)] : [signed]) {
@@ -206,6 +206,9 @@ if (old) {
   await send(live, pledge(2, 600n), 2);
   await send(live, { kind: 'submit' }, 3);
 }
+// From here on everyone has a single output, as after the faucet. It pays and is
+// the collateral at once, before the change and after it.
+for (const w of wallets) Object.defineProperty(w, 'collateral', { get: () => w.funds });
 await reach(2 * epochSlots);
 // Half funded while the era changes, and one that will miss its deadline.
 const half = campaign('half funded', 5);
@@ -260,5 +263,8 @@ writeFileSync('cosponsor/artifacts/era-change.json', `${JSON.stringify({
   node: run('cardano-node', '--version').split('\n')[0], fork: FORK, protocol: [pp.protocolVersion, after.protocolVersion],
   inBlock: layout, lastTransaction: last.hash, campaigns: record,
 }, null, 2)}\n`);
+const kinds = [...new Set(record.flatMap(x => x.steps).filter(x => x.singleOutput && x.era === 'Dijkstra').map(x => x.step))].sort();
+assert.deepEqual(kinds, ['claim', 'close', 'collect-return', 'create', 'pledge', 'refund', 'submit']);
+console.log('One output was input and collateral at once in every kind of step after the change.');
 console.log(`${record.length} campaigns finished across the change of era.`);
 process.exit(0);

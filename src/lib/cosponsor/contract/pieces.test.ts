@@ -2,12 +2,13 @@
 // each one costs a little more to run.
 import { describe, expect, it, vi } from 'vitest';
 import { total } from '../campaign.js';
-import { MORE, build, coinsOf, type WalletInputs } from '../builder.js';
-import { gather } from '../wallet.js';
+import { MORE, build, checkCosts, coinsOf, type Tokens, type WalletInputs } from '../builder.js';
 import { addr, c, coinOut, ctx, evaluate, fund, hex, initial, keyOf, p, s, target, two, utxos, wallet, type Coin } from './helpers.js';
 
 vi.setConfig({ testTimeout: 60_000 });
 const piece = (i: number, amount: bigint, address = wallet.change): Coin => ({ ref: `${(100 + i).toString(16).padStart(2, '0').repeat(32)}#${i}`, amount, address });
+// Tokens of different policies, with 12 letters each.
+const bag = (n: number): Tokens => Object.fromEntries(Array.from({ length: n }, (_, i) => [i.toString(16).padStart(4, '0').repeat(14) + '61'.repeat(12), BigInt(i + 1)]));
 const pieces = (n: number, amount = 30_000_000n): WalletInputs => ({
   ...wallet, funds: { ...wallet.funds, amount }, more: Array.from({ length: n }, (_, i) => piece(i, amount)),
 });
@@ -45,20 +46,48 @@ describe('a pledge from several wallet outputs', () => {
     const twice = pieces(2);
     twice.more![1] = twice.more![0];
     expect(() => go(twice)).toThrow('Invalid fee inputs');
-    expect(() => go({ ...pieces(1), more: [wallet.collateral] })).toThrow('Invalid fee inputs');
     expect(() => go(pieces(1), two, 'submit')).toThrow('Too many wallet inputs.');
+    // One that is spent may be the collateral, but only as it is.
+    const w = pieces(1);
+    expect(go({ ...w, collateral: w.more![0] }).collateralInput).toBe(30_000_000n);
+    for (const change of [{ amount: 31_000_000n }, { address: addr(9) }, { tokens: { ['ab'.repeat(28)]: 1n } }])
+      expect(() => go({ ...w, collateral: { ...w.more![0], ...change } })).toThrow('Invalid fee inputs');
   });
 });
-describe('choosing the pieces', () => {
-  const session = (amounts: bigint[]) => ({ wallet: { ...wallet, funds: { ...wallet.funds, amount: 89_000_000n } } as WalletInputs, spare: amounts.map((a, i) => piece(i, a)) });
-  it('takes only what it needs, largest first, and always keeps the first one', () => {
-    const s = session([69_000_000n, 40_000_000n]);
-    expect(gather(s, 50_000_000n)).toBe(s);
-    expect(gather(s, 100_000_000n).wallet.more).toEqual([s.spare[0]]);
-    expect(gather(s, 190_000_000n).wallet.more).toEqual(s.spare);
-    expect(gather(s, 190_000_000n).wallet.funds).toEqual(s.wallet.funds);
+describe('outputs with tokens', () => {
+  it('cost the contract nothing more, in one or in both places', () => {
+    for (const people of [1, 50, 98]) {
+      const plain = spent(many(people), pieces(1));
+      for (const n of [1, 10, 20]) {
+        const w = pieces(1);
+        w.funds = { ...w.funds, tokens: bag(n) };
+        for (const collateral of [w.collateral, w.funds]) {
+          const x = spent(many(people), { ...w, collateral });
+          expect(x.mem).toBeLessThan(plain.mem * 1.02);
+          expect(x.steps).toBeLessThan(plain.steps * 1.02);
+        }
+      }
+    }
   });
-  it('says how much there is when it is not enough', () => {
-    expect(() => gather(session([69_000_000n]), 200_000_000n)).toThrow('Your wallet can spend 158 tADA');
+  it('never make a transaction that fits cost more than the limit for wrong prices', () => {
+    // The largest one: 99 people, a long name, and tokens until it is full.
+    const x = ctx(many(98));
+    const name = 'श्रीनिवास रामानुजन अय्यंगार'.normalize('NFC');
+    let [most, size] = [0n, 0];
+    for (let n = 1; n < 120; n++) {
+      const w = pieces(20);
+      w.funds = { ...w.funds, amount: 90_000_000n, tokens: bag(n) };
+      try {
+        const tx = build(c, x, w, { kind: 'pledge', credit: { address: wallet.change, amount: BigInt(s.minimum) }, name });
+        checkCosts(tx);
+        [most, size] = [tx.fee, tx.signedSize];
+      } catch (e) {
+        expect((e as Error).message).toBe('Transaction exceeds ledger limit. Use an individual claim.');
+        break;
+      }
+    }
+    expect(size).toBeGreaterThan(p.max_tx_size - 60);
+    expect(most).toBeGreaterThan(1_150_000n);
+    expect(most).toBeLessThan(1_300_000n);
   });
 });

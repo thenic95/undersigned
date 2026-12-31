@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { bytesToHex as hex, hexToBytes as bytes } from '../crypto/hex.js';
-import { encodeBech32 } from '../crypto/bech32.js';
+import { decodeBech32, encodeBech32 } from '../crypto/bech32.js';
 import {
   ADDRESS,
   HASH,
@@ -29,7 +29,7 @@ import {
 } from './campaign.js';
 import { bodyOf, decode } from './cbor.js';
 import { readName } from './name.js';
-import { paramsSchema, type Context, type Coin, type Current, type Parameters } from './builder.js';
+import { isToken, paramsSchema, same, type Context, type Coin, type Current, type Parameters, type Tokens } from './builder.js';
 
 export const json = (data: unknown) =>
   JSON.stringify(data, (_, v) => (typeof v === 'bigint' ? v.toString() : v));
@@ -422,6 +422,10 @@ export const coinSchema = z.strictObject({
   ref: z.string().regex(REF),
   address: z.string().regex(ADDRESS),
   amount: lovelace.transform(BigInt),
+  // Policy ID and name in hex, and how many. They come back in the change.
+  tokens: z
+    .record(z.string().refine(isToken), z.string().regex(/^[1-9][0-9]{0,19}$/).transform(BigInt))
+    .optional(),
 });
 export const walletSchema = z.strictObject({
   change: z.string().regex(ADDRESS),
@@ -475,49 +479,169 @@ export async function head(api: Koios) {
   return { slot: tip.abs_slot, params: p, tip };
 }
 
-// What the chain says about outputs that a wallet offers. `gone`: spent, or not
-// known. Some wallets go on offering such ones: real Lace 2.5.3 did for more than
-// 25 minutes after a transaction had expired. The rest is not what the wallet
-// says, or not plain ada.
-export async function sortCoins(api: Koios, coins: Coin[]) {
-  const out = { usable: [] as Coin[], gone: [] as Coin[], other: [] as Coin[], known: false };
-  if (!coins.length) return out;
-  const rows = z
+// The addresses of a wallet are asked for in groups. The body of a question to
+// Koios may have 5,120 bytes, and an address takes 111 of them. The server takes
+// as many: see MAX_ADDRESSES in server/proxy.ts.
+export const ADDRESSES = 40;
+const PAGE = 1000;
+const PAGES = 5;
+export const UNSPENT = 'address_utxos?select=tx_hash,tx_index,address,value,datum_hash,is_spent&order=tx_hash,tx_index&limit=1000&offset=';
+// What the chain has at these addresses, each output with its ADA and nothing
+// else. Those with a datum are left out: spending one would destroy the datum.
+// `all`: false when there is more than a few pages. Anyone can send dust there.
+export async function unspentAt(api: Koios, addresses: string[]) {
+  const names = new Map(addresses.map(a => [encodeBech32('addr_test', bytes(a)), a]));
+  const asked = [...names.keys()];
+  const groups = Array.from({ length: Math.ceil(asked.length / ADDRESSES) }, (_, i) => asked.slice(i * ADDRESSES, (i + 1) * ADDRESSES));
+  const found = new Map<string, Coin>();
+  let all = true;
+  await Promise.all(
+    groups.map(async group => {
+      for (let page = 0; ; page++) {
+        if (page === PAGES) {
+          all = false;
+          return;
+        }
+        const rows = z.array(z.unknown()).parse(await api(`${UNSPENT}${page * PAGE}`, { _addresses: group, _extended: false }));
+        for (const raw of rows) {
+          const row = lightSchema.safeParse(raw).data;
+          const address = row && names.get(row.address);
+          if (!address || row.is_spent || row.datum_hash || row.value === '0') continue;
+          const ref = `${row.tx_hash}#${row.tx_index}`;
+          found.set(ref, { ref, address, amount: BigInt(row.value) });
+        }
+        if (rows.length < PAGE) return;
+      }
+    }),
+  );
+  return { coins: [...found.values()], all };
+}
+const lightSchema = refSchema.extend({
+  address: z.string(),
+  value: lovelace,
+  datum_hash: z.string().nullable(),
+  is_spent: z.boolean(),
+});
+const outputSchema = lightSchema.extend({
+  inline_datum: z.unknown().optional(),
+  reference_script: z.unknown().nullable(),
+  asset_list: z
     .array(
-      refSchema.extend({
-        is_spent: z.boolean(),
-        address: z.string(),
-        value: lovelace,
-        asset_list: z.array(z.unknown()).nullable(),
-        datum_hash: z.nullable(z.string()),
-        reference_script: z.nullable(z.unknown()),
+      z.object({
+        policy_id: z.string().regex(/^[0-9a-f]{56}$/),
+        // Koios writes a missing name in both ways.
+        asset_name: z.string().regex(/^([0-9a-f]{2}){0,32}$/).nullable(),
+        quantity: z.string().regex(/^[1-9][0-9]{0,19}$/),
       }),
     )
-    .parse(await api('utxo_info', { _utxo_refs: coins.map(x => x.ref), _extended: true }));
-  out.known = rows.length > 0;
-  for (const coin of coins) {
-    const row = rows.find(x => `${x.tx_hash}#${x.tx_index}` === coin.ref);
-    if (!row || row.is_spent) out.gone.push(coin);
-    else if (
-      !row.asset_list?.length &&
-      !row.datum_hash &&
-      !row.reference_script &&
-      BigInt(row.value) === coin.amount &&
-      row.address === encodeBech32('addr_test', bytes(coin.address))
-    )
-      out.usable.push(coin);
-    else out.other.push(coin);
+    .nullable(),
+});
+// How many of them one question to this site's server names. See server/proxy.ts.
+export const OUTPUTS = 17;
+// All that the chain says about some outputs. `gone`: spent, or not known. Some
+// wallets go on offering such ones: real Lace 2.5.3 did for more than 25 minutes
+// after a transaction had expired. `other`: not for us, because of a datum or a
+// script, or because it cannot be read.
+export async function readCoins(api: Koios, refs: string[]) {
+  const answer = new Map<string, Coin | 'gone' | 'other'>(refs.map(ref => [ref, 'gone']));
+  if (!refs.length) return answer;
+  const rows = z.array(z.unknown()).parse(await api('utxo_info', { _utxo_refs: refs, _extended: true }));
+  for (const raw of rows) {
+    const id = refSchema.safeParse(raw).data;
+    const ref = id && `${id.tx_hash}#${id.tx_index}`;
+    if (!ref || !answer.has(ref)) continue;
+    const row = outputSchema.safeParse(raw).data;
+    if (row?.is_spent) continue;
+    const address = row && rawKeyAddress(row.address);
+    if (!address || row.datum_hash || row.inline_datum || row.reference_script || row.value === '0') {
+      answer.set(ref, 'other');
+      continue;
+    }
+    const tokens: Tokens = {};
+    for (const x of row.asset_list ?? []) {
+      const unit = x.policy_id + (x.asset_name ?? '');
+      tokens[unit] = (tokens[unit] ?? 0n) + BigInt(x.quantity);
+    }
+    answer.set(ref, { ref, address, amount: BigInt(row.value), ...(Object.keys(tokens).length ? { tokens } : {}) });
   }
-  return out;
+  return answer;
 }
-// Right before a signature, everything has to be there.
+function rawKeyAddress(text: string) {
+  try {
+    const { prefix, data } = decodeBech32(text);
+    const raw = hex(data);
+    return prefix === 'addr_test' && ADDRESS.test(raw) ? raw : undefined;
+  } catch {
+    return undefined;
+  }
+}
+// An output as CBOR has it. Null for one with a datum or a script: it has a
+// purpose, so it is left alone. Anyone can send an output here, in any form.
+export function readOutput(ref: string, out: unknown): Coin | null {
+  const fields =
+    Array.isArray(out) && out.length === 2
+      ? out
+      : out instanceof Map && out.size === 2
+        ? [out.get(0n), out.get(1n)]
+        : [];
+  const [address, held] = fields;
+  const [amount, bag] = Array.isArray(held) && held.length === 2 ? held : [held, new Map()];
+  if (
+    !(address instanceof Uint8Array) ||
+    !ADDRESS.test(hex(address)) ||
+    typeof amount !== 'bigint' ||
+    amount <= 0n ||
+    !(bag instanceof Map)
+  )
+    return null;
+  const tokens: Tokens = {};
+  for (const [policy, names] of bag) {
+    if (!(policy instanceof Uint8Array) || policy.length !== 28 || !(names instanceof Map)) return null;
+    for (const [name, n] of names) {
+      const unit = name instanceof Uint8Array ? hex(policy) + hex(name) : '';
+      if (!isToken(unit) || typeof n !== 'bigint' || n <= 0n) return null;
+      tokens[unit] = (tokens[unit] ?? 0n) + n;
+    }
+  }
+  return { ref, address: hex(address), amount, ...(Object.keys(tokens).length ? { tokens } : {}) };
+}
+// The outputs that are what their transaction says. The hash in the name of an
+// output proves it. For those that the wallet doesn't show, nobody else would
+// notice a datum that the service forgot to mention.
+export async function proven(api: Koios, coins: Coin[]) {
+  const hashes = [...new Set(coins.map(x => x.ref.slice(0, 64)))];
+  const made = new Map<string, unknown>();
+  await Promise.all(
+    Array.from({ length: Math.ceil(hashes.length / 25) }, async (_, i) => {
+      const rows = z.array(z.unknown()).parse(await api('tx_cbor', { _tx_hashes: hashes.slice(i * 25, i * 25 + 25) }));
+      for (const raw of rows) {
+        const row = z.object({ tx_hash: z.string(), cbor: z.string() }).safeParse(raw).data;
+        if (row && genuine(row.tx_hash, row.cbor)) made.set(row.tx_hash, decode(bodyOf(bytes(row.cbor))));
+      }
+    }),
+  );
+  return coins.filter(x => {
+    const body = made.get(x.ref.slice(0, 64));
+    const outs = body instanceof Map ? body.get(1n) : undefined;
+    if (!Array.isArray(outs)) return false;
+    const i = Number(x.ref.slice(65));
+    // Behind the last one is what a failed contract gave back.
+    const out = readOutput(x.ref, i === outs.length ? (body as Map<bigint, unknown>).get(16n) : outs[i]);
+    return !!out && same(out, x);
+  });
+}
+// Right before a signature, everything has to be there, and be what was reviewed.
 export async function verifyCoins(api: Koios, coins: Coin[]) {
-  const { gone, other } = await sortCoins(api, coins);
+  const answer = await readCoins(api, coins.map(x => x.ref));
+  const found = coins.map(x => answer.get(x.ref)!);
   check(
-    !gone.length,
+    !found.includes('gone'),
     'Your wallet is still catching up with the blockchain. Nothing was signed. Wait one to three minutes, then try again.',
   );
-  check(!other.length, 'Wallet input unavailable on Preprod or not pure ADA.');
+  check(
+    found.every((x, i) => typeof x === 'object' && same(x, coins[i])),
+    'A wallet output is not what the chain says. Nothing was signed. Review again.',
+  );
 }
 // A missing projection or token alone is never permission to retry. An
 // opening must consume its unique seed. Check that seed *after* reading a

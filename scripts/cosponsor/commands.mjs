@@ -12,7 +12,7 @@ import {
   walletSchema,
   receiptSchema,
 } from '../../src/lib/cosponsor/chain.ts';
-import { build } from '../../src/lib/cosponsor/builder.ts';
+import { build, coinsOf } from '../../src/lib/cosponsor/builder.ts';
 
 const flags = [
   'kupo',
@@ -42,7 +42,7 @@ export async function runCli({
 
 node recover.mjs verify --bundle receipt.json
 node recover.mjs inspect --bundle receipt.json
-node recover.mjs wallet --funds TXID#INDEX --collateral TXID#INDEX --change addr_test… --out wallet.json
+node recover.mjs wallet --funds TXID#INDEX [--collateral TXID#INDEX] --change addr_test… --out wallet.json
 node recover.mjs recover --bundle receipt.json --wallet wallet.json --out unsigned.tx
 
 verify checks the snapshot and script offline. inspect and recover use Kupo
@@ -51,8 +51,9 @@ Use --socket PATH to query a locally synced Preprod node with cardano-cli when
 Ogmios omits an undelegated account. Use full history to verify a receipt.
 
 The wallet file has "change" (raw address hex), "funds" and "collateral".
-Each input has "ref" (txid#index), "address" (raw address hex), and "amount"
-(a string of lovelace). Never supply keys or a seed phrase.
+Each input has "ref" (txid#index), "address" (raw address hex), "amount" (a
+string of lovelace), and "tokens" if there are any. One output can be both, so
+--collateral is optional. Never supply keys or a seed phrase.
 
 Recovery can first collect a ledger return. After confirmation refresh the
 wallet file and run again to build the claim. With a campaign-only bundle,
@@ -95,7 +96,7 @@ close and export. close returns the reserve of a repaid 0.3.0 campaign to its op
   });
   if (cmd === 'wallet') {
     check(v.out, 'Provide --out wallet.json.');
-    const verified = await chain.walletInputs(v.funds, v.collateral, v.change);
+    const verified = await chain.walletInputs(v.funds, v.collateral ?? v.funds, v.change);
     save(v.out, verified);
     return console.log(json(verified));
   }
@@ -190,8 +191,9 @@ close and export. close returns the reserve of a repaid 0.3.0 campaign to its op
     setup: tx.setup,
     contribution: tx.contribution,
     collateralAtRisk: tx.collateral,
-    inputs: [wallet.funds.ref, wallet.collateral.ref],
+    inputs: coinsOf(wallet).map(x => x.ref),
     collateralInput: tx.collateralInput,
+    tokensInChange: tx.tokens,
     payouts: tx.payouts,
     minimumAdaTopUp: tx.topUp,
     permanentTopUp: tx.stateTopUp,

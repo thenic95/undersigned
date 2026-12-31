@@ -52,12 +52,18 @@ export const paramsSchema = z.object({
   max_tx_ex_mem: positive,
   max_tx_ex_steps: positive,
   cost_models: z.object({ PlutusV3: z.array(z.number().int()).min(1) }),
+  // The longest value that one output can carry. Missing in older recordings.
+  max_val_size: positive.optional(),
 });
 export type Parameters = z.infer<typeof paramsSchema>;
+// How many of each token: policy ID and name together, in hex.
+export type Tokens = Record<string, bigint>;
 export interface Coin {
   ref: string;
   address: string;
   amount: bigint;
+  // What else is in the output. All of it comes back in the change.
+  tokens?: Tokens;
 }
 export interface Current {
   ref: string;
@@ -73,10 +79,13 @@ export interface Context {
   deposit?: bigint;
 }
 export interface WalletInputs {
+  // Always spent. A retry after a lost race has to spend it again.
   funds: Coin;
   // Further outputs to spend, for someone whose test ADA is in small pieces. Not
   // for a submission: the contract knows its exact layout, with one wallet input.
   more?: Coin[];
+  // May be one of the outputs above. The ledger only ever uses one of the two:
+  // the inputs when the contract agrees, the collateral when it doesn't.
   collateral: Coin;
   change: string;
 }
@@ -87,14 +96,54 @@ export interface WalletInputs {
 // transaction invalid before any fee. Its price is the wait for somebody whose
 // transaction got lost without another one going first, see blocked().
 export const VALIDITY = 900;
-export const MORE = 15;
+// Further outputs in one transaction. The size decides before that when there are
+// many people, tokens or addresses. See contract/pieces.test.ts.
+export const MORE = 59;
 export const spends = (w: WalletInputs) => [w.funds, ...(w.more ?? [])];
-export const coinsOf = (w: WalletInputs) => [...spends(w), w.collateral];
+// Every output the transaction names, each once.
+export const coinsOf = (w: WalletInputs) =>
+  spends(w).some(x => x.ref === w.collateral.ref) ? spends(w) : [...spends(w), w.collateral];
 export interface Budget {
   mem: number;
   steps: number;
 }
+// The choice of outputs doesn't work, another one may. See coins.ts.
+// `lacking`: how much more the inputs would have to hold, `aside`: the collateral.
+export class ShortError extends Error {
+  constructor(message: string, readonly lacking: bigint, readonly aside: bigint) {
+    super(message);
+  }
+}
+export class LargeError extends Error {
+  // `loss`: what the collateral has to cover, when it is known.
+  constructor(message: string, readonly loss?: bigint) {
+    super(message);
+  }
+}
 export const set = (items: C[]) => tag(258, items);
+export const isToken = (unit: string) => /^([0-9a-f]{2}){28,60}$/.test(unit);
+// An output's value. Plain ADA stays a number, as the contract writes it.
+export function value(amount: bigint, tokens?: Tokens): C {
+  const units = Object.entries(tokens ?? {});
+  if (!units.length) return amount;
+  const policies = new Map<string, [Uint8Array, bigint][]>();
+  for (const [unit, n] of units) {
+    check(isToken(unit) && n > 0n, 'Unreadable tokens in a wallet output.');
+    policies.set(unit.slice(0, 56), [...(policies.get(unit.slice(0, 56)) ?? []), [bytes(unit.slice(56)), n]]);
+  }
+  return [amount, new Map([...policies].map(([id, names]) => [bytes(id), new Map(names)]))];
+}
+export const coinOutput = (x: Coin): C => [bytes(x.address), value(x.amount, x.tokens)];
+export function tokensIn(coins: Coin[]) {
+  const all: Tokens = {};
+  for (const x of coins) for (const [unit, n] of Object.entries(x.tokens ?? {})) all[unit] = (all[unit] ?? 0n) + n;
+  return all;
+}
+const MAX_QUANTITY = (1n << 64n) - 1n;
+// Whether one output can carry these tokens.
+export const carries = (tokens: Tokens, p: Parameters) =>
+  Object.values(tokens).every(n => n <= MAX_QUANTITY) &&
+  encode(value(MAX_QUANTITY, tokens)).length <= (p.max_val_size ?? 5000);
 export const assets = (id: string, n = 1n) =>
   new Map([[bytes(id), new Map([[new Uint8Array(), n]])]]);
 export function stateOutput(c: Campaign, state: State) {
@@ -129,6 +178,10 @@ function compare(a: string, b: string) {
   if (a.slice(0, 64) === b.slice(0, 64)) return Number(a.slice(65)) - Number(b.slice(65));
   return a < b ? -1 : 1;
 }
+
+export const same = (a: Coin, b: Coin) =>
+  a.ref === b.ref && a.address === b.address && a.amount === b.amount &&
+  hex(encode(value(0n, a.tokens))) === hex(encode(value(0n, b.tokens)));
 
 export const minimum = (out: C, p: Parameters) =>
   BigInt(encode(out).length + 160) * BigInt(p.coins_per_utxo_size);
@@ -182,14 +235,25 @@ export function buildAt(
     create ? !current && !ctx.registered && s.seed === funds.ref : current && ctx.registered,
     'Registration or campaign state mismatch.',
   );
+  const shared = inputs.find(x => x.ref === collateral.ref);
   check(
     ADDRESS.test(change) &&
       coinsOf(wallet).every(x => ADDRESS.test(x.address)) &&
-      new Set([...coinsOf(wallet).map(x => x.ref), current?.ref]).size === inputs.length + 2,
+      new Set([...coinsOf(wallet).map(x => x.ref), current?.ref]).size === inputs.length + (shared ? 1 : 2) &&
+      // Named twice, but one output.
+      (!shared || same(shared, collateral)),
     'Invalid fee inputs or collateral.',
   );
-  check(coinsOf(wallet).every(x => x.amount > 0n), 'Expected pure ADA fee inputs.');
+  check(coinsOf(wallet).every(x => x.amount > 0n), 'Expected ADA in every wallet input.');
   check(inputs.length === 1 || (!submit && inputs.length <= MORE + 1), 'Too many wallet inputs.');
+  // The contract rebuilds a submission byte by byte, without room for tokens.
+  const tokens = tokensIn(inputs);
+  check(
+    !submit || !Object.keys({ ...tokens, ...collateral.tokens }).length,
+    'A submission cannot carry tokens, neither in its input nor in its collateral.',
+  );
+  if (!carries(tokens, p) || !carries(collateral.tokens ?? {}, p))
+    throw new LargeError('Too many tokens for one output.');
   check(!create || s.version === VERSION, 'New campaigns need the current contract version.');
   if (funding) {
     check(
@@ -297,10 +361,6 @@ export function buildAt(
     const loss = (fee * BigInt(p.collateral_percent) + 99n) / 100n;
     const back = collateral.amount - loss;
     const changeAmount = inputs.reduce((n, x) => n + x.amount, 0n) - contribution - setup - fee - topUp + refund;
-    check(
-      back > 0n && changeAmount > 0n,
-      'Insufficient ADA for fees, change or collateral return.',
-    );
     const data = redeemer(action, ttl, collateral.ref, loss, back);
     const redeemers = new Map<C, C>();
     const units = (i: number) => [BigInt(budget[i].mem), BigInt(budget[i].steps)];
@@ -317,13 +377,10 @@ export function buildAt(
     const outputs: C[] = [
       ...(close ? [] : [stateOutput(c, next)]),
       ...payouts.map(x => [bytes(x.address), x.amount + x.topUp]),
-      [bytes(change), changeAmount],
+      [bytes(change), value(changeAmount, tokens)],
     ];
-    const returned = [bytes(change), back];
-    check(
-      back >= minimum(returned, p) && changeAmount >= minimum(outputs.at(-1)!, p),
-      'Change or collateral return below minimum ADA.',
-    );
+    // A failed contract costs `loss`, never the whole output. The rest comes back.
+    const returned = [bytes(change), value(back, collateral.tokens)];
     check(
       (close || locked(s, next) >= minimum(outputs[0], p)) &&
         payouts.every((x, i) => x.amount + x.topUp >= minimum(outputs[close ? i : i + 1], p)),
@@ -359,17 +416,27 @@ export function buildAt(
       [7n, set([bytes(c.code)])],
     ]);
     const unsigned = hex(encode([body, witness, true, note]));
-    // Include key witnesses, including collateral. The map header stays one byte.
-    const signedSize = unsigned.length / 2 + 5 + 101 * requiredKeys.length;
+    // Include key witnesses, including collateral. The map header stays one byte,
+    // the header of the list takes a second one from 24 signatures on.
+    const signedSize = unsigned.length / 2 + (requiredKeys.length < 24 ? 5 : 6) + 101 * requiredKeys.length;
     const needed = BigInt(p.min_fee_a * signedSize + p.min_fee_b) + execution;
     if (needed > fee) {
       fee = needed;
       continue;
     }
-    check(
-      signedSize <= p.max_tx_size,
-      'Transaction exceeds ledger limit. Use an individual claim.',
-    );
+    // Only now is the fee known, and with it what is missing.
+    const below = (out: C, has: bigint) => {
+      const least = minimum(out, p);
+      return has < least ? least - has : 0n;
+    };
+    const lacking = below(outputs.at(-1)!, changeAmount);
+    const aside = below(returned, back);
+    if (back <= 0n || changeAmount <= 0n)
+      throw new ShortError('Insufficient ADA for fees, change or collateral return.', lacking, aside);
+    if (lacking || aside)
+      throw new ShortError('Change or collateral return below minimum ADA.', lacking, aside);
+    if (signedSize > p.max_tx_size)
+      throw new LargeError('Transaction exceeds ledger limit. Use an individual claim.', loss);
     Transaction.fromCBORHex(unsigned);
     return {
       unsigned,
@@ -388,6 +455,8 @@ export function buildAt(
       collateral: loss,
       collateralInput: collateral.amount,
       changeAmount,
+      // All of them are in the change.
+      tokens,
       requiredKeys,
       signedSize,
       budget,

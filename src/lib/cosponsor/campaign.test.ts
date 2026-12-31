@@ -41,6 +41,8 @@ import {
   minimumPledge,
   returnMs,
   total,
+  digest,
+  utf8,
   type State,
   type Action,
 } from './campaign.js';
@@ -186,6 +188,9 @@ describe('T01 immutable action and template', () => {
     ])
       expect(() => campaign({ ...s, ...override })).toThrow();
     const exported = bundle(c);
+    // Every saved receipt has this text, and restore() compares it. So it never
+    // changes, although one output is enough by now.
+    expect(digest(utf8(exported.instructions))).toBe('9aac6d8cc8db4bb982bf6eba9ba5680601bdd0f092e7b794d1882ded33ddd32b');
     expect(restore(exported).c.id).toBe(c.id);
     for (const override of [
       { campaignId: '0'.repeat(56) },

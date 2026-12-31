@@ -447,7 +447,7 @@ describe('builder and campaign guards', () => {
       () => build(c, ctx(), { ...wallet, collateral: coin({ ref: wallet.funds.ref }) }, create),
     ],
     [
-      'Expected pure ADA fee inputs.',
+      'Expected ADA in every wallet input.',
       () => build(c, ctx(), { ...wallet, collateral: coin({ amount: 0n }) }, create),
     ],
     [

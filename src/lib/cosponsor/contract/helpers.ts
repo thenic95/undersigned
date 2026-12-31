@@ -18,7 +18,7 @@ import {
   target,
   wallet,
 } from '../__tests__/example.js';
-import { asData, build, type Coin, type Context, set, stateOutput } from '../builder.js';
+import { asData, build, type Coin, coinOutput, type Context, set, stateOutput } from '../builder.js';
 import {
   type Action,
   type Campaign,
@@ -83,7 +83,7 @@ export const ctx = (state?: State, o: Partial<Context> = {}): Context => ({
   ...o,
 });
 export type Utxo = [string, C];
-export const coinOut = (x: Coin): Utxo => [x.ref, [bytes(x.address), x.amount]];
+export const coinOut = (x: Coin): Utxo => [x.ref, coinOutput(x)];
 export function utxos(context: Context, camp: Campaign = c, w = wallet): Utxo[] {
   return [
     coinOut(w.funds),

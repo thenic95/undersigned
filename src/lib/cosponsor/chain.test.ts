@@ -241,7 +241,7 @@ describe('T01–T05 confirmed chain projection', () => {
     reply({ view: { ...view, history: view.history.slice(0, 1) } });
     await expect(readPublication(c.id, null)).rejects.toThrow();
   });
-  it('checks UTxO ownership, absence of assets and availability on Preprod', async () => {
+  it('checks UTxO ownership, tokens and availability on Preprod', async () => {
     const coin = wallet.funds;
     const actual = {
       tx_hash: coin.ref.slice(0, 64),
@@ -259,9 +259,19 @@ describe('T01–T05 confirmed chain projection', () => {
       { value: '1' },
       { address: 'other' },
       { asset_list: [{}] },
+      { asset_list: [{ policy_id: 'ab'.repeat(28), asset_name: null, quantity: '1' }] },
       { reference_script: {} },
       { datum_hash: 'aa' },
+      { inline_datum: { bytes: '01' } },
     ])
       await expect(verifyCoins(async () => [{ ...actual, ...diff }], [coin])).rejects.toThrow();
+    await expect(verifyCoins(async () => [], [coin])).rejects.toThrow('still catching up');
+    // Tokens count to the last one: more, fewer, another name, none, or one too many.
+    const unit = `${'ab'.repeat(28)}746f6b656e`;
+    const rich = { ...coin, tokens: { [unit]: 5n } };
+    const asset = { policy_id: unit.slice(0, 56), asset_name: unit.slice(56), quantity: '5' };
+    await verifyCoins(async () => [{ ...actual, asset_list: [asset] }], [rich]);
+    for (const list of [null, [], [{ ...asset, quantity: '4' }], [{ ...asset, quantity: '6' }], [{ ...asset, asset_name: '' }], [asset, { ...asset, asset_name: '' }], [asset, asset]])
+      await expect(verifyCoins(async () => [{ ...actual, asset_list: list }], [rich])).rejects.toThrow('not what the chain says');
   });
 });

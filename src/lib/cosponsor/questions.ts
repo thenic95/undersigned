@@ -5,7 +5,7 @@ import { check } from './campaign.js';
 type Question = { read: string; follow?: boolean; [key: string]: unknown };
 type Answer = { status: number; body?: unknown; more?: unknown };
 // These can be large or slow. The others should not wait for them.
-const ALONE = ['document', 'transactions', 'evaluate'];
+const ALONE = ['document', 'transactions', 'evaluate', 'unspent'];
 const MOST = 6;
 
 // `post` sends one request and throws if it is refused. `refusal` makes the same

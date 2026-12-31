@@ -4,8 +4,8 @@ import { base32nopad, base58 } from '@scure/base';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { addr, c, cutoffSlot, ledger, metadata, params, pledge, slot, wallet } from './__tests__/example';
 import { bridge } from './__tests__/wallet';
-import { build } from './builder';
-import { campaign, preprodMs, total, type Action } from './campaign';
+import { build, set } from './builder';
+import { campaign, digest, encode, preprodMs, reference, total, type Action } from './campaign';
 import { freeze, json, type Koios } from './chain';
 import { evaluator } from './evaluate';
 import { decodeLink, encodeLink, liveLink, readLiveLink } from './link';
@@ -13,7 +13,7 @@ import { site, type LiveReview } from './live';
 import { UNREAD, cidOf, metadataOf, names, proposalOf, type Proposal } from './proposal';
 import { blocked, overtaken } from './wallet';
 import { encodeBech32 } from '../crypto/bech32';
-import { hexToBytes } from '../crypto/hex';
+import { bytesToHex, hexToBytes } from '../crypto/hex';
 
 afterEach(()=>vi.restoreAllMocks());
 const { evaluateLive } = site({enabled:true,evaluate:async()=>{}});
@@ -68,6 +68,9 @@ describe('after losing a race',()=>{
   it('knows when someone else changed the campaign first',()=>{
     expect(overtaken(mine,[at('01'.repeat(32))])).toBe(false);
     expect(overtaken(mine,[at('01'.repeat(32)),at('02'.repeat(32))])).toBe(true);
+    // A history that doesn't have the state it spends is older than the review.
+    expect(overtaken(mine,[at('00'.repeat(32))])).toBe(false);
+    expect(overtaken(mine,[])).toBe(false);
     // Confirmed, also when others followed. An opening spends no campaign state.
     expect(overtaken(mine,[at('01'.repeat(32)),at(mine.txId),at('02'.repeat(32))])).toBe(false);
     expect(overtaken({txId:mine.txId,ttl:slot},[at('02'.repeat(32))])).toBe(false);
@@ -75,8 +78,9 @@ describe('after losing a race',()=>{
   it('allows a retry only when it spends the same wallet output',()=>{
     const known={...mine,funds:`${'09'.repeat(32)}#1`};
     expect(blocked(null,[])).toBe(false);
-    expect(blocked(mine,[at('02'.repeat(32))])).toBe(true);
-    expect(blocked(known,[at('02'.repeat(32))])).toBe(false);
+    expect(blocked(mine,[at('01'.repeat(32)),at('02'.repeat(32))])).toBe(true);
+    expect(blocked(known,[at('01'.repeat(32)),at('02'.repeat(32))])).toBe(false);
+    expect(blocked(known,[at('00'.repeat(32))])).toBe(true);
     expect(blocked(known,[at('01'.repeat(32))])).toBe(true);
   });
 });
@@ -171,6 +175,7 @@ describe('the document at the address on the chain',()=>{
         states:[{address:own.address,tx_hash:txs.at(-1)!.txId,tx_index:0,is_spent:false,value:String(33_000_000n+total(state))}],
         account:[{stake_address:own.reward,status:'registered',rewards_available:'0'}],
         outputs:[wallet.funds,wallet.collateral].filter(x=>!gone.includes(x.ref)).map(x=>({tx_hash:x.ref.slice(0,64),tx_index:0,is_spent:false,value:String(x.amount),address:encodeBech32('addr_test',hexToBytes(b.payment)),asset_list:[],reference_script:null,datum_hash:null})),
+        unspent:[wallet.funds,wallet.collateral].filter(x=>!gone.includes(x.ref)).map(x=>({tx_hash:x.ref.slice(0,64),tx_index:0,is_spent:false,value:String(x.amount),address:encodeBech32('addr_test',hexToBytes(b.payment)),datum_hash:null})),
         history:txs.map(x=>({tx_hash:x.txId})).reverse(),transactions:txs.map(x=>({tx_hash:x.txId,cbor:x.unsigned})),
       };
       if(read==='transactions'&&damaged-->0)return new Response(json(txs.map(x=>({tx_hash:x.txId,cbor:x.unsigned.replace('581c','581d')}))));
@@ -181,7 +186,7 @@ describe('the document at the address on the chain',()=>{
       if(read!=='many')return answer(read);
       return new Response(`[${(await Promise.all(ask.map(async(x:{read:string})=>`{"status":200,"body":${await (await answer(x.read)).text()}}`))).join(',')}]`);
     }) as unknown as typeof fetch;
-    const s=site({enabled:true,evaluate:async()=>{},send,wait:50,storage:()=>({getItem:()=>pending?json(pending(txs[0].txId)):null}) as unknown as Storage});
+    const s=site({enabled:true,evaluate:async()=>{},send,wait:50,storage:()=>({length:0,getItem:()=>pending?json(pending(txs[0].txId)):null}) as unknown as Storage});
     const review=(kind:Exclude<Action['kind'],'create'>,linked:Proposal|undefined=p)=>
       s.reviewLive(own,kind,'lace',kind==='pledge'?200_000_000n:undefined,b.payment,linked);
     return {...s,own,asked,review,wallet:b.api};
@@ -285,22 +290,35 @@ describe('the document at the address on the chain',()=>{
 });
 describe('a retry after a lost race',()=>{
   // Someone else went first, and this browser remembers its own try.
-  it('never takes another wallet output, whatever the service says',async()=>{
-    vi.spyOn(Date,'now').mockReturnValue(preprodMs(slot));
+  function setup(){
+    let now=preprodMs(slot);
+    vi.spyOn(Date,'now').mockImplementation(()=>now);
     const l=ledger();
     l.next({kind:'create'});
     const opened=`${l.txs[0].txId}#0`;
     l.next(pledge(7,50_000_000n));
     const b=bridge();
     vi.stubGlobal('window',{cardano:b.extensions});
-    const mine={txId:'aa'.repeat(32),ttl:slot+500,spends:opened,funds:wallet.collateral.ref};
-    let gone:string[]=[];
+    const to=hexToBytes(b.payment);
+    const large={ref:wallet.funds.ref,address:b.payment,amount:wallet.funds.amount};
+    // From a transaction that exists, so that the page can check its hash.
+    const body=encode(new Map<bigint,unknown>([[0n,set([reference(wallet.funds.ref)])],[1n,[[to,50_000_000n]]],[2n,1n]]) as never);
+    const kept={ref:`${digest(body)}#0`,address:b.payment,amount:50_000_000n};
+    const made={tx_hash:digest(body),cbor:`84${bytesToHex(body)}a0f5f6`};
+    const shows=(...coins:(typeof large)[])=>b.api.getUtxos.mockResolvedValue(coins.map(x=>bytesToHex(encode([reference(x.ref),[to,x.amount]]))));
+    shows(large,kept);
+    const mine={txId:'aa'.repeat(32),ttl:slot+5000,spends:opened,funds:kept.ref};
+    const state={there:[large,kept],wrong:'',asked:[] as string[]};
     const send=(async(_:unknown,init:{body:string})=>{
       const {read,ask}=JSON.parse(init.body);
       const rows=async(x:{read:string;hashes?:string[];refs?:string[]})=>{
+        state.asked.push(x.read);
+        const light=state.there.map(y=>({tx_hash:y.ref.slice(0,64),tx_index:0,is_spent:false,value:String(y.amount),address:encodeBech32('addr_test',hexToBytes(b.payment)),datum_hash:null}));
         if(x.read==='status')return {paused:false};
         if(x.read==='document')return {};
-        if(x.read==='outputs')return x.refs!.filter(r=>!gone.includes(r)).map(r=>({tx_hash:r.slice(0,64),tx_index:0,is_spent:false,value:String(r===wallet.funds.ref?wallet.funds.amount:wallet.collateral.amount),address:encodeBech32('addr_test',hexToBytes(b.payment)),asset_list:[],reference_script:null,datum_hash:null}));
+        if(x.read==='unspent')return light;
+        if(x.read==='outputs')return light.filter(y=>x.refs!.includes(`${y.tx_hash}#0`)).map(y=>({...y,value:`${y.tx_hash}#0`===state.wrong?'1':y.value,asset_list:[],reference_script:null}));
+        if(x.read==='transactions'&&x.hashes![0]===made.tx_hash)return [made];
         const path={tip:'tip',params:'epoch_params?limit=1',states:'asset_utxos',account:'account_info',history:'asset_txs?',transactions:'tx_cbor'}[x.read]!;
         return l.api(path,{_tx_hashes:x.hashes});
       };
@@ -308,16 +326,41 @@ describe('a retry after a lost race',()=>{
       return new Response(`[${(await Promise.all(ask.map(async(x:{read:string})=>`{"status":200,"body":${json(await rows(x))}}`))).join(',')}]`);
     }) as unknown as typeof fetch;
     const s=site({enabled:true,evaluate:async()=>{},send,wait:20,storage:()=>({getItem:(k:string)=>k.endsWith(c.id)?json(mine):null}) as unknown as Storage});
-    const retry=()=>s.reviewLive(c,'refund','lace',undefined,addr(7)).then(r=>r.wallet.funds.ref,e=>e.message as string);
-    vi.spyOn(Date,'now').mockReturnValue(preprodMs(cutoffSlot));
     l.h.slot=cutoffSlot;
+    now=preprodMs(cutoffSlot);
+    const review=()=>s.reviewLive(c,'refund','lace',undefined,addr(7));
+    const pass=(seconds:number)=>{now+=seconds*1000;l.h.slot+=seconds;};
+    return {large,kept,shows,state,review,pass,l,retry:()=>review().then(r=>r.wallet.funds.ref,e=>e.message as string)};
+  }
+  afterEach(()=>vi.unstubAllGlobals());
+  it('never takes another wallet output, whatever the service says',async()=>{
+    const {large,kept,state,retry}=setup();
     // The larger one would be the usual choice.
-    expect(await retry()).toBe(wallet.collateral.ref);
-    gone=[wallet.collateral.ref];
+    expect(await retry()).toBe(kept.ref);
+    state.there=[large];
     expect(await retry()).toContain('that one may still count');
-    // Only the others are missing: then the retry has no collateral, and says why.
-    gone=[wallet.funds.ref];
-    expect(await retry()).toContain('Your wallet still shows test ADA that is spent');
-    vi.unstubAllGlobals();
+    state.there=[];
+    expect(await retry()).toContain('Preprod knows none');
+    state.there=[large,kept];
+    state.wrong=kept.ref;
+    expect(await retry()).toContain('that one may still count');
+    // Only the other one is missing: one output is enough.
+    state.wrong='';
+    state.there=[kept];
+    expect(await retry()).toBe(kept.ref);
+  });
+  it('waits for a wallet that still believes in the first try, but not for ever',async()=>{
+    const {large,kept,shows,review,pass,l,state}=setup();
+    shows(large);
+    vi.useFakeTimers({toFake:['setTimeout']});
+    const waiting=review();
+    for(let i=0;i<60;i++){pass(2);await vi.advanceTimersByTimeAsync(2000);}
+    const r=await waiting;
+    vi.useRealTimers();
+    expect(r.wallet.funds.ref).toBe(kept.ref);
+    expect([...r.session.purse.hidden]).toEqual([kept.ref]);
+    // A preview has to be signed within 90 seconds, so this is a new one.
+    expect(l.h.slot-r.model.ctx.slot).toBeLessThan(40);
+    expect(state.asked.filter(x=>x==='unspent')).toHaveLength(2);
   });
 });

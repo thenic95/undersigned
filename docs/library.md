@@ -17,7 +17,8 @@ Nothing here is a stable API yet. Version numbers follow the contract.
 | `chain.ts` | Reads a campaign from its opening to now and recomputes every step: `readChain()`, `freeze()`, `bundle()`, `restore()` | That the data is on the chain, and that the newest steps are not left out. It only sees whether everything fits together |
 | `cbor.ts` | Reads the binary format of transactions. The ledger takes every length and number in several widths, so everything from the chain or a wallet is brought into one form first. Hashes always cover the original bytes | Nothing |
 | `client.ts` | `verifyView()` compares balances with the history. `prepare()` connects a wallet and builds a transaction. The rest talks to the older interface in DRepTalk and is only used by tests | The same as `chain.ts` |
-| `wallet.ts` | CIP-30: connect, choose outputs, check signatures, send. Remembers unconfirmed transactions | The wallet for its own outputs. `sortCoins()` in `chain.ts` compares them with the chain first, because a wallet can be behind for a long time |
+| `wallet.ts` | CIP-30: connect, find out what the wallet has, check signatures, send. `glance()` reads the address and the outputs that the wallet shows, for a balance on your page. Remembers unconfirmed transactions | The wallet for its addresses. What is on them comes from the chain, through `unspentAt()` and `readCoins()` in `chain.ts`, because a wallet can be behind for a long time and hides outputs |
+| `coins.ts` | Chooses the outputs that pay: `pay()`. One is enough, it can be the collateral as well. Tokens come back in the change. Says what is missing when it cannot work, and where a pledge is paid back to: `creditedTo()` | Nothing. The builder has the exact check |
 | `evaluate.ts` | Runs the compiled contract on this machine | Nothing |
 | `live.ts` | Puts it all together for a site: `site()`. See below | The same as `chain.ts` |
 | `questions.ts` | Sends questions that come up at the same moment in one request | Nothing |
@@ -44,6 +45,8 @@ export const { readLive, listCampaigns, openLive, reviewLive, approveLive } = si
 });
 ```
 
+`site()` also takes `told(wallet, purse, listed)`. It hears what the wallet has by the chain, before every review, also one that is refused. With `spendable()` from `coins.ts` a page can show the same balance as the refusal.
+
 Other bundlers have their own way to get the address of a file. In Node pass the bytes of the file, as [the example](../examples/first-campaign.mjs) does.
 
 | Function | What it does |
@@ -54,7 +57,7 @@ Other bundlers have their own way to get the address of a file. In Node pass the
 | `reviewLive(campaign, kind, wallet, amount?, address?, proposal?, name?)` | Builds one step: `pledge`, `submit`, `collect-return`, `claim`, `refund`, or `close`. A pledge is refused when the campaign was opened with another voting period than six epochs. `claim` and `refund` need the address that is paid. For `pledge` and `submit` it also looks for the document, see below |
 | `approveLive(review, onPending)` | Reads the chain again, builds the same transaction again, runs the contract here and on a public node, asks the wallet, checks its signatures, and sends |
 
-`openLive()` and `reviewLive()` return a review: `tx.fee`, `tx.contribution`, `tx.payouts`, `tx.collateral`, `tx.changeAmount`, and more. Show it before you call `approveLive()`. The function refuses when anything has changed since then, or after about 90 seconds.
+`openLive()` and `reviewLive()` return a review: `tx.fee`, `tx.contribution`, `tx.payouts`, `tx.collateral`, `tx.changeAmount`, and more. `tx.tokens` lists what lies next to the ADA and comes back in the change. `tx.collateral` is the most that a refused contract can cost. Show it before you call `approveLive()`. The function refuses when anything has changed since then, or after about 90 seconds.
 
 **The document of the proposal.** The chain keeps its hash and its address. Someone who opens a campaign with a tool of their own can name an address that leads elsewhere, or nowhere. So before a pledge or a submission `reviewLive()` loads it from there:
 
@@ -99,7 +102,7 @@ proxy(request, env, perVisitor, fetch, new Shelf(caches.default, origin, work =>
 | `visitor.ts` | Counts one IPv6 network as one visitor: a /64, and a /48 with a higher limit |
 | `stand-in.ts` | A cache and a data service for tests |
 
-A question is `{ "read": "tip" }` and the like, see `read()` in `proxy.ts`. Up to six can travel together as `{ "read": "many", "ask": [...] }`. `live.ts` does that by itself.
+A question is `{ "read": "tip" }` and the like, see `read()` in `proxy.ts`. `unspent` takes up to 40 addresses of one wallet, only of payment keys on a test network. Tell your visitors that your server and Koios see them. Up to six can travel together as `{ "read": "many", "ask": [...] }`. `live.ts` does that by itself.
 
 It answers only with these settings: `CARDANO_NETWORK=preprod` and `COSPONSOR_PILOT=rehearsal`. `COSPONSOR_PAUSE_FUNDING=true` stops openings and pledges on your site, never repayments. `KOIOS_API_KEY` is optional and stays on the server. Please use your own key for your own site. Koios limits how many requests each address may send in a day.
 

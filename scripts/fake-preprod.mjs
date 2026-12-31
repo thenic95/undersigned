@@ -11,7 +11,7 @@ import { eval_phase_two_raw, initSync } from '../node_modules/@evolution-sdk/aik
 import { Shelf } from '../server/cache.ts';
 import { proxy } from '../server/proxy.ts';
 import { shelfStore } from '../server/stand-in.ts';
-import { paramsSchema, set } from '../src/lib/cosponsor/builder.ts';
+import { coinOutput, paramsSchema, set } from '../src/lib/cosponsor/builder.ts';
 import { digest, encode, epochOf, reference } from '../src/lib/cosponsor/campaign.ts';
 import { blake2b224 } from '../src/lib/crypto/blake.ts';
 import { encodeBech32 } from '../src/lib/crypto/bech32.ts';
@@ -39,6 +39,8 @@ let upstreamDown = false;
 let loseNext = false;
 // The service knows a new state before it knows the step that led there.
 let historyLate = false;
+// The addresses that the page asked for.
+let asked = [];
 // Visitors share answers here as they do on the real site.
 const newShelf = () => new Shelf(shelfStore(0).store, `http://127.0.0.1:${port}`, () => {});
 let shelf;
@@ -53,6 +55,7 @@ function reset() {
   upstreamDown = false;
   loseNext = false;
   historyLate = false;
+  asked = [];
   for (const [i, name] of ['eternl', 'lace'].entries()) {
     const secret = new Uint8Array(32).fill(i + 41);
     const pub = ed25519.getPublicKey(secret);
@@ -72,7 +75,8 @@ const textAddress = raw =>
 
 function evaluate(cbor) {
   const body = CBOR.fromCBORBytes(Transaction.extractBodyBytes(bytes(cbor)));
-  const refs = [...inputsOf(body), ...inputsOf(new Map([[0n, body.get(13n)]]))];
+  // An input may be the collateral as well. It is still one output.
+  const refs = [...new Set([...inputsOf(body), ...inputsOf(new Map([[0n, body.get(13n)]]))])];
   const outs = refs.map(r => utxos.get(r));
   if (outs.some(x => !x)) return { error: { code: 3117, message: 'unknown inputs' } };
   try {
@@ -131,6 +135,13 @@ function submit(cbor) {
     sum(outputs.map(lovelaceOf)) + body.get(2n) + registered + deposit
   )
     throw Error('ValueNotConservedUTxO');
+  // The same for tokens, but for the one that a campaign makes and burns.
+  const held = new Map();
+  const count = (list, sign) => { for (const o of list) for (const x of tokensOf(o)) held.set(x.policy_id + x.asset_name, (held.get(x.policy_id + x.asset_name) ?? 0n) + sign * BigInt(x.quantity)); };
+  count(refs.map(r => utxos.get(r)), 1n);
+  count(outputs, -1n);
+  for (const [policy, names] of body.get(9n) ?? []) for (const [name, n] of names) held.set(hex(policy) + hex(name), (held.get(hex(policy) + hex(name)) ?? 0n) + n);
+  if ([...held.values()].some(n => n)) throw Error('ValueNotConservedUTxO');
   for (const r of refs) {
     utxos.delete(r);
     spent.add(r);
@@ -145,6 +156,10 @@ function submit(cbor) {
   txs.push({ hash, cbor, labels: note instanceof Map ? [...note.keys()] : [], slot: Number(slot), policies: [...outputs.flatMap(policyOf), ...[...(body.get(9n) ?? new Map()).keys()].map(hex)] });
   return hash;
 }
+const tokensOf = o =>
+  (Array.isArray(field(o, 1)) ? [...field(o, 1)[1]] : []).flatMap(([policy, names]) =>
+    [...names].map(([name, n]) => ({ policy_id: hex(policy), asset_name: hex(name), quantity: String(n) })));
+const extrasOf = o => ({ datum_hash: o instanceof Map && o.has(2n) ? '11'.repeat(32) : null, reference_script: o instanceof Map && o.has(3n) ? { hash: '22'.repeat(28) } : null });
 const datumOf = o => { const d = o instanceof Map ? o.get(2n) : null; return d ? { bytes: hex(d[1].value) } : null; };
 function koios(path, body) {
   if (path === 'tip')
@@ -180,8 +195,14 @@ function koios(path, body) {
     return body._utxo_refs.filter(ref => utxos.has(ref) || spent.has(ref)).map(ref => {
       const o = utxos.get(ref);
       return { tx_hash: ref.slice(0, 64), tx_index: Number(ref.slice(65)), is_spent: spent.has(ref), address: o ? textAddress(field(o, 0)) : '',
-        value: String(o ? lovelaceOf(o) : 0n), asset_list: [], datum_hash: null, reference_script: null };
+        value: String(o ? lovelaceOf(o) : 0n), asset_list: o ? tokensOf(o) : [], ...extrasOf(o) };
     });
+  if (path.startsWith('address_utxos?')) {
+    const q = new URLSearchParams(path.split('?')[1]);
+    asked.push(...body._addresses);
+    return [...utxos].map(([ref, o]) => ({ tx_hash: ref.slice(0, 64), tx_index: Number(ref.slice(65)), address: textAddress(field(o, 0)), value: String(lovelaceOf(o)), datum_hash: extrasOf(o).datum_hash, is_spent: false }))
+      .filter(x => body._addresses.includes(x.address)).slice(Number(q.get('offset'))).slice(0, 1000);
+  }
   if (path === 'ogmios') return evaluate(body.params.transaction.cbor);
   throw Error(`Unexpected request ${path}`);
 }
@@ -207,11 +228,17 @@ const control = {
   pin: ({ cid, text }) => { documents.set(cid, text); },
   // Outputs of a wallet that keeps its own ledger, such as cip30-test-wallet.
   add: ({ outputs }) => {
-    for (const o of outputs) utxos.set(`${o.txId}#${o.index}`, [bytes(o.addressHex), BigInt(o.lovelace)]);
+    for (const o of outputs) {
+      const tokens = Object.fromEntries(Object.entries(o.assets ?? {}).map(([unit, n]) => [unit, BigInt(n)]));
+      const [address, value] = coinOutput({ address: o.addressHex, amount: BigInt(o.lovelace), tokens });
+      const extra = [...(o.datumHash ? [[2n, [0n, bytes(o.datumHash)]]] : []), ...(o.scriptRef ? [[3n, { _tag: 'Tag', tag: 24, value: bytes(o.scriptRef) }]] : [])];
+      utxos.set(`${o.txId}#${o.index}`, extra.length ? new Map([[0n, address], [1n, value], ...extra]) : [address, value]);
+    }
   },
+  asked: () => [...new Set(asked)],
   // The ledger returns the deposit of the submitted action.
   credit: ({ id }) => { rewards.set(`f0${id}`, BigInt(recorded.gov_action_deposit)); },
-  utxos: ({ name }) => own(name).map(([ref, o]) => hex(encode([reference(ref), o]))),
+  utxos: ({ name }) => own(name).filter(([ref]) => !wallets[name].hides?.includes(ref)).map(([ref, o]) => hex(encode([reference(ref), o]))),
   address: ({ name }) => wallets[name].address,
   balance: ({ name }) => String(own(name).reduce((n, [, o]) => n + lovelaceOf(o), 0n)),
   sign: ({ name, tx }) => {
@@ -221,6 +248,19 @@ const control = {
   },
   // An output that a wallet offers and the chain doesn't have.
   drop: ({ ref }) => { utxos.delete(ref); },
+  // One output with everything, as after the faucet. And a wallet that shows
+  // something else than it has: `hides` leaves outputs out of its list.
+  single: ({ name, amount }) => {
+    for (const [ref] of own(name)) utxos.delete(ref);
+    // The transaction of a faucet, so that its hash can be checked.
+    const out = [bytes(wallets[name].address), BigInt(amount)];
+    const body = new Map([[0n, set([reference(`${'fa'.repeat(32)}#0`)])], [1n, [out]], [2n, 170000n]]);
+    const hash = digest(encode(body));
+    txs.push({ hash, cbor: hex(encode([body, new Map(), true, null])), labels: [], slot: slotNow(), policies: [] });
+    utxos.set(`${hash}#0`, out);
+    return `${hash}#0`;
+  },
+  hides: ({ name, refs }) => { wallets[name].hides = refs; },
   lose: () => { loseNext = true; },
   late: ({ value }) => { historyLate = value; },
   // What visitors share is gone, as after a few minutes.

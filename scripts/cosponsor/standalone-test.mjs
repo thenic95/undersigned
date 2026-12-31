@@ -152,6 +152,34 @@ function exercise(outcome) {
     `${outcome}-node.tx`,
   ]);
   assert.equal(nodeOnly.transaction, expected.txId);
+  // One output is enough: it pays and is the collateral. Its tokens come back.
+  const unit = `${'ab'.repeat(28)}746f6b656e`;
+  for (const tokens of [undefined, { [unit]: 5n }]) {
+    const funds = { ...feeWallet.funds, amount: 3_000_000n, ...(tokens ? { tokens } : {}) };
+    const own = {
+      transaction: { id: funds.ref.slice(0, 64) },
+      index: 0,
+      address: encodeBech32('addr_test', bytes(funds.address)),
+      value: { ada: { lovelace: 3_000_000 }, ...(tokens ? { [unit.slice(0, 56)]: { [unit.slice(56)]: 5 } } : {}) },
+    };
+    write('fixture.json', { ...fixture, outputs: [outputs[0], own] });
+    const name = `${outcome}-one${tokens ? '-tokens' : ''}`;
+    const change = encodeBech32('addr_test', bytes(feeWallet.change));
+    const single = run(['wallet', '--funds', funds.ref, '--change', change, '--out', `${name}.json`]);
+    assert.deepEqual(single, JSON.parse(json({ funds, collateral: funds, change: feeWallet.change })));
+    const wanted = build(c, chain.context(), { funds, collateral: funds, change: feeWallet.change }, {
+      kind: outcome,
+      keys: [keyOf(receipt.address)],
+    });
+    const paid = run(['recover', '--bundle', 'receipt.json', '--wallet', `${name}.json`, '--out', `${name}.tx`]);
+    assert.equal(paid.transaction, wanted.txId);
+    assert.deepEqual(paid.inputs, [funds.ref]);
+    assert.deepEqual(paid.tokensInChange, JSON.parse(json(tokens ?? {})));
+    // One that has a purpose is refused.
+    write('fixture.json', { ...fixture, outputs: [outputs[0], { ...own, datum: '01' }] });
+    assert.match(run(['wallet', '--funds', funds.ref, '--change', change, '--out', 'never.json'], false), /without a datum or a script/);
+  }
+  write('fixture.json', fixture);
   const args = [
     'recover',
     '--bundle',

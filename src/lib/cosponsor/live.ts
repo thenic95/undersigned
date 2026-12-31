@@ -9,17 +9,19 @@ import {
   FUNDING_EPOCHS, RESERVE, campaign, check, closable, digest, epochOf, epochStart, openable, preprodMs, toSlot, utf8, type Action, type Campaign,
 } from './campaign.js';
 import {
-  UnconfirmedOpening, assertFresh, context, freeze, genuine, head, json, newNonce, readChain, sortCoins, unspentSeed, verifyCoins,
+  OUTPUTS, UNSPENT, UnconfirmedOpening, assertFresh, context, freeze, genuine, head, json, newNonce, proven, readChain, readCoins, unspentAt, unspentSeed,
+  verifyCoins,
   type Koios, type RecordView,
 } from './chain.js';
-import { build, checkCosts, coinsOf, verifyEvaluation, type Context, type Preview, type WalletInputs } from './builder.js';
+import { build, checkCosts, coinsOf, verifyEvaluation, type Coin, type Context, type Preview, type WalletInputs } from './builder.js';
 import { prepare, verifyView } from './client.js';
+import { pay, type Purse } from './coins.js';
 import type { Evaluation } from './evaluate.js';
 import { listOpen } from './listing.js';
 import { together } from './questions.js';
 import { UNREAD, metadataOf, names, type Proposal } from './proposal.js';
 import {
-  connect, gather, getPending, overtaken, signAndRelay, type Pending, type Probe, type Session, type WalletName,
+  connect, getPending, overtaken, signAndRelay, taken, type Look, type Pending, type Session, type WalletName,
 } from './wallet.js';
 import { mapOgmiosEvaluation } from '../governance/evaluateContract.js';
 
@@ -89,6 +91,9 @@ export interface Host {
   storage?: () => Storage;
   // How long to look for a document before a signature, in milliseconds.
   wait?: number;
+  // Hears what a wallet has, each time the chain was asked for it: before every
+  // review, also one that is refused. For a page that shows the balance.
+  told?: (name: WalletName, purse: Purse, listed: Coin[]) => void;
 }
 // Everything one website needs to read and change campaigns on Preprod.
 export function site({
@@ -98,6 +103,7 @@ export function site({
   send = (url, init) => fetch(url, init),
   storage = () => localStorage,
   wait = 10_000,
+  told,
 }: Host) {
   async function post(data: unknown, ms = 30_000) {
     check(enabled, 'This build has no wallet access.');
@@ -147,10 +153,16 @@ export function site({
     if (!fresh && known && Date.now() < known.until) return known.rows;
     const rows = ask();
     if (recent.size > 200) recent.clear();
-    recent.set(key, { until: Date.now() + ms, rows });
+    // The moment begins with the answer. Otherwise a slow service would be asked
+    // again for what it has just said.
+    const entry = { until: Number.POSITIVE_INFINITY, rows };
+    recent.set(key, entry);
     // Never an error or a "not found".
     const forget = () => void (recent.get(key)?.rows === rows && recent.delete(key));
-    rows.then(x => Array.isArray(x) && !x.length && forget(), forget);
+    rows.then(x => {
+      entry.until = Date.now() + ms;
+      if (Array.isArray(x) && !x.length) forget();
+    }, forget);
     return rows;
   }
   // A history stays the same for as long as the campaign's output does: the name of
@@ -175,7 +187,12 @@ export function site({
     }
     if (path === 'account_info') return ask({ read: 'account', reward: x._stake_addresses[0] });
     if (path === 'tx_cbor') return transactions(x._tx_hashes, ask);
-    if (path === 'utxo_info') return ask({ read: 'outputs', refs: x._utxo_refs });
+    if (path === 'utxo_info') {
+      const refs: string[] = x._utxo_refs;
+      const parts = Array.from({ length: Math.ceil(refs.length / OUTPUTS) }, (_, i) => refs.slice(i * OUTPUTS, (i + 1) * OUTPUTS));
+      return (await Promise.all(parts.map(part => ask({ read: 'outputs', refs: part })))).flat();
+    }
+    if (path.startsWith(UNSPENT)) return ask({ read: 'unspent', addresses: x._addresses, offset: Number(path.slice(UNSPENT.length)) });
     if (path === 'ogmios') return ask({ read: 'evaluate', cbor: x.cbor });
     const listed = /^tx_by_metalabel\?.*&absolute_slot=gte\.(\d+)&.*?(?:&offset=(\d+))?$/.exec(path);
     if (listed) return openings(Number(listed[1]), Number(listed[2] ?? 0), fresh, ask);
@@ -338,28 +355,43 @@ export function site({
     });
   };
 
-  // Which outputs of a wallet really exist, asked past every cache. Wallets can
-  // be behind for a long time.
-  const probe: Probe = coins => sortCoins(live, coins);
+  // What a wallet has, by the chain and past every cache. Wallets can be behind
+  // for a long time, and hide outputs. A clock here may be up to three minutes
+  // fast, see assertFresh().
+  const look = (id: string, name: WalletName, wanted = 0n, hurry = false): Look => ({
+    unspent: addresses => unspentAt(live, addresses),
+    read: refs => readCoins(live, refs),
+    prove: coins => proven(live, coins),
+    ...taken(storage(), id, toSlot(Date.now()) - 180),
+    wanted,
+    hurry,
+    tell: (purse, listed) => told?.(name, purse, listed),
+  });
   async function openLive(p: Proposal, cutoff: number, url: string, name: WalletName): Promise<LiveReview> {
     check(CID_URL.test(url), 'Enter the ipfs:// address of the pinned document.');
     check(!(await paused()), 'New funding is paused.');
-    const connected = await connect(name, undefined, undefined, undefined, probe);
+    const connected = await connect(name, undefined, undefined, undefined, look('', name, RESERVE));
+    // Only now, because the wallet may have asked for permission first.
     const { slot, params } = await head(live);
     check(cutoff > slot, 'Select a future cutoff.');
-    const session = gather(connected, RESERVE + BigInt(params.key_deposit));
-    const { wallet } = session;
-    const c = freeze(params, wallet.funds.ref, 'standalone', url, metadataOf(p), cutoff, wallet.change, newNonce());
-    openable(c.s);
-    const metadata = await document(c, undefined, true);
+    const ctx = { params, slot, registered: false, rewards: 0n };
+    const metadata = metadataOf(p);
+    const action = { kind: 'create', title: JSON.parse(metadata).body.title as string } as const;
+    // The campaign's ID comes from the first output that is spent. One nonce, so
+    // that the script is computed once for every try with the same one.
+    const nonce = newNonce();
+    const { wallet, made } = pay(connected.purse, params, 'create', RESERVE + BigInt(params.key_deposit), w => {
+      const c = freeze(params, w.funds.ref, 'standalone', url, metadata, cutoff, w.change, nonce);
+      openable(c.s);
+      return { c, tx: build(c, ctx, w, action) };
+    });
+    const { c, tx } = made;
+    await document(c, undefined, true);
     const cid = url.slice(7);
     check((await names(cid, metadata)) || !cid.startsWith('bafkrei'), 'This address belongs to another document. Check the pin and its address.');
-    const ctx = { params, slot, registered: false, rewards: 0n };
-    const action = { kind: 'create', title: JSON.parse(metadata).body.title as string } as const;
-    const tx = build(c, ctx, wallet, action);
     checkCosts(tx);
-    // document() has just read it from there.
-    return { model: { c, ctx, metadata, history: [] }, action, session, wallet, tx, document: 'found' };
+    // document() has just read it from there, and compared it with this text.
+    return { model: { c, ctx, metadata, history: [] }, action, session: { ...connected, wallet }, wallet, tx, document: 'found' };
   }
 
   async function reviewLive(
@@ -370,7 +402,9 @@ export function site({
     payee?: string,
     linked?: Proposal,
     signer?: string,
+    hurry = false,
   ): Promise<LiveReview> {
+    const from = Date.now();
     const model = await readLive(c.s, linked, true);
     if (kind === 'pledge') check(!model.paused, 'New funding is paused.');
     if (kind === 'claim' || kind === 'refund')
@@ -383,7 +417,10 @@ export function site({
     // After losing a race, spend the same wallet output again. See mayReplace().
     const last = getPending(storage(), c.id);
     const keep = last && overtaken(last, model.history) ? last.funds : undefined;
-    const { session, tx, action } = await prepare(c, model.metadata, model.ctx, name, kind, pledge, payee, keep, signer, probe);
+    const { session, tx, action } = await prepare(c, model.metadata, model.ctx, name, kind, pledge, payee, keep, signer, look(c.id, name, pledge, hurry));
+    // The wallet may have taken long to show the output again, or never does. A
+    // preview has to be signed within 90 seconds, so make a new one.
+    if (keep && !hurry && Date.now() - from > 20_000) return reviewLive(c, kind, name, pledge, payee, linked, signer, true);
     checkCosts(tx);
     return { model, session, tx, action, wallet: session.wallet, ...(found ? { document: found } : {}) };
   }

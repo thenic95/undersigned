@@ -12,7 +12,7 @@ import { bodyOf, decode, shortest } from './cbor.js';
 import { ending, event, readChain, submissionTtl, type Koios } from './chain.js';
 import { coinOut, stateOutput, verdict, wallet as signer } from './contract/helpers.js';
 import { readListing } from './listing.js';
-import { coin } from './wallet.js';
+import { listing } from './wallet.js';
 
 const WIDTHS = [1, 2, 4, 8];
 const head = (major: number, n: number, width: number) =>
@@ -229,7 +229,7 @@ it('one odd output that a stranger sent does not lock anyone out of a wallet', (
   const [ref, out] = [`825820${'ab'.repeat(32)}00`, `8258390${addr(1).slice(1)}1a00989680`];
   const good = `82${ref}${out}`;
   const seen = { ref: `${'ab'.repeat(32)}#0`, address: addr(1), amount: 10_000_000n };
-  expect(coin(good)).toEqual(seen);
-  for (const width of WIDTHS) expect(coin(widen(good, width))).toEqual(seen);
-  expect(coin('8258')).toBeNull();
+  expect(listing(good)?.coin).toEqual(seen);
+  for (const width of WIDTHS) expect(listing(widen(good, width))?.coin).toEqual(seen);
+  expect(listing('8258')).toBeNull();
 });

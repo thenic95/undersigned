@@ -4,7 +4,7 @@
 import { Redeemer } from '@evolution-sdk/evolution';
 import init, { eval_phase_two_raw } from '../../../node_modules/@evolution-sdk/aiken-uplc/dist/web/aiken_uplc.js';
 import { hexToBytes as bytes } from '../crypto/hex.js';
-import { coinsOf, stateOutput, verifyEvaluation, type Context, type Preview, type WalletInputs } from './builder.js';
+import { coinOutput, coinsOf, stateOutput, verifyEvaluation, type Context, type Preview, type WalletInputs } from './builder.js';
 import { encode, reference, type Campaign } from './campaign.js';
 
 export type Evaluation = { model: { c: Campaign; ctx: Context }; wallet: WalletInputs; tx: Preview };
@@ -16,7 +16,7 @@ export const evaluator = (wasm: string | URL | BufferSource) => async ({ model: 
   const { params: p, current } = ctx;
   const inputs = coinsOf(wallet);
   const refs = inputs.map(i => encode(reference(i.ref)));
-  const outs = inputs.map(i => encode([bytes(i.address), i.amount]));
+  const outs = inputs.map(i => encode(coinOutput(i)));
   if (current) {
     refs.push(encode(reference(current.ref)));
     outs.push(encode(stateOutput(c, current.state)));
