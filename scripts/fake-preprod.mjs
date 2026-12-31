@@ -182,7 +182,8 @@ function koios(path, body) {
     const q = new URLSearchParams(path.split('?')[1]);
     const label = BigInt(q.get('_label'));
     const from = Number(q.get('offset') ?? 0);
-    return txs.filter(t => t.labels.includes(label)).map(t => ({ tx_hash: t.hash, absolute_slot: t.slot })).reverse().slice(from, from + Number(q.get('limit')));
+    const since = Number(/^gte\.(\d+)$/.exec(q.get('absolute_slot') ?? '')?.[1] ?? 0);
+    return txs.filter(t => t.labels.includes(label) && t.slot >= since).map(t => ({ tx_hash: t.hash, absolute_slot: t.slot })).reverse().slice(from, from + Number(q.get('limit')));
   }
   if (path.startsWith('asset_txs?')) {
     const q = new URLSearchParams(path.split('?')[1]);

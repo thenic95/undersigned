@@ -1,6 +1,9 @@
 {
-  "about": "SHA-256 of every file here. `digest` is the SHA-256 of these lines: hash, two spaces, path. The site names the commit and the digest it was built from.",
-  "digest": "7de7bddc5edae755d8618b7b8fc4736b8878a3917b2cd64b0ee230bb4b320bbe",
+  "about": "SHA-256 of every file here. `digest` is the SHA-256 of these lines: hash, two spaces, path. The site names the commit and the digest it was built from. `built` has the SHA-256 of the recovery tool. It is not in this repository: `npm run build:cosponsor:recovery` makes it, and the site gives out the same file.",
+  "digest": "6e7f172c35e76f68f158224c49d8a2e5b19e5a8c12232a2b7b560c4eb361ef44",
+  "built": {
+    "cosponsor/artifacts/recover.mjs": "3287ca80cdccd262c19d3e369988f08ecbd5b5b4f074beb66ab1d032d21440fd"
+  },
   "files": {
     ".github/workflows/check.yml": "b779b10af23ec7d16653dd5b4cfbe68cb9355976aca6b9e6863fbc92a4b483bb",
     ".gitignore": "587a4db1ab8c739cf7d0c0c7d5493be4b7e4fd6625d6cb6d526eb581acb27345",
@@ -9,7 +12,7 @@
     "CONTRIBUTING.md": "9c0c58b03acef4e5fe7b92656fe32d757fed43eda31d29a5656d57ed6e6de91e",
     "LICENSE": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
     "NOTICE": "aea19a2bd16a420e84fe6363b8e9e98569dad9702f4f351089b44d7260e6cb15",
-    "README.md": "66a83d0f6c3a641d6565fdac39b45fd0be17bf246200918e2cd918b322ee8d20",
+    "README.md": "f53e24b3e006ef73148199d7f493ce4420835af80e066ae05c163996ea307963",
     "SECURITY.md": "2f09cad51758fe1f00390bf2a03a72b55ba441967aea55b1dd58cd472d2789d3",
     "THIRD-PARTY-NOTICES.md": "5f8aab69fdac88e630a363dd41369db49478ea00a5244fb6238706fd2e4d35f2",
     "biome.json": "b0cd17780c3aa2174a31d6055c77f8a4558aadfb75ade251fb5ea4e3b23b77e5",
@@ -65,7 +68,7 @@
     "scripts/cosponsor/standalone-test.mjs": "74370aade81c84c5126056cbecd50d48f469c69ff0bd605e44f037da3958315d",
     "scripts/cosponsor/synthetic-evaluation.mjs": "bfcc44d3671d07db3a553f80d733d144a54745f65ecb14bd003204e4906f8227",
     "scripts/cosponsor/with-tools.sh": "a55364398515524f5cf6d35f0e47dff43d914674551e89406003322e8214a25c",
-    "scripts/fake-preprod.mjs": "9338475031239467822e14b3e4b8c4f1f07ffa9685301aa47fe75a37787d3cf3",
+    "scripts/fake-preprod.mjs": "a8b46a01bab553f298979c17561497a9b8f10a8130993b70ebb0a17fdec1def8",
     "scripts/measure-read.mjs": "c4fd482514421f35b44f2a8b8c1e1f85224fdf81f624647049212b8c09a13705",
     "server/cache.test.ts": "407d26ac03ab959069869c4473fc204c8fab5ebd66138ffec229f54045def901",
     "server/cache.ts": "1df71fb62986a3f84d51a6f9242ccc36f4558c257c46d3d51c054d5ebbc29128",
@@ -110,7 +113,7 @@
     "src/lib/cosponsor/listing.test.ts": "9082fd3a4c1169fbb7b6da0250fc024c0275cea188509bfd71d011eb99fc0849",
     "src/lib/cosponsor/listing.ts": "64ded3b3a1628f8973beb2702120e2fa9ec22d70712ebe9a7979ae8084485838",
     "src/lib/cosponsor/live.test.ts": "bb701c3a7b09089d093dbd410fea732c0258346f913e5934a7221a526db832f4",
-    "src/lib/cosponsor/live.ts": "d11d0b8a96fe7a80f2f70829319e282436febfd2f5699c2e1ad63e04f211ad69",
+    "src/lib/cosponsor/live.ts": "67171fb1443bf916642438d89da4b4d186affcf6e825159eaa8cdb65f4f1e5bf",
     "src/lib/cosponsor/localLedger.test.ts": "b27ebb11e542911a5999beaa7cc42f4d936b90601993c624b39d6ba52d9832f1",
     "src/lib/cosponsor/name.test.ts": "455408c71205fb1305682e3d0f7ecbffaadebd60ee2435f24fdfc6cf7e18b8d6",
     "src/lib/cosponsor/name.ts": "6471087485d963111ddad871304e1c20f2811893dcf665af95b07ec0473125c8",
@@ -124,7 +127,7 @@
     "src/lib/cosponsor/validity.test.ts": "ab2ed80158c3ce4b4754276c7440cc7f8c29df4d3c4611a9b98c965f1027a177",
     "src/lib/cosponsor/versions.test.ts": "dcea9fa397b06fd407d7d12da30c43670486f4381f68d6e2ad876891c96c6ae7",
     "src/lib/cosponsor/wallet.test.ts": "5dd526bd40c0b57f6e798beba750fe89ce84dcac28b317495f4660f9fbdb984e",
-    "src/lib/cosponsor/wallet.ts": "6ac57a4229d079907c2e56194ed1587111a7be0222b5a89c476c7dd3b5081485",
+    "src/lib/cosponsor/wallet.ts": "3de8173eea0dc51b25e3db72faa68e1ebdb5987d25d50b7c9d3a7c0d84137ac3",
     "src/lib/crypto/bech32.ts": "d10b57d0e67a1728f6a163fabf652b4c29ce93d828f234966a0cd7612aaa2083",
     "src/lib/crypto/blake.ts": "1b45b4e5f3f825575dd10c2f8c4f87747e7aec5ac4d3661c6c3b22bdd152aef4",
     "src/lib/crypto/ed25519.ts": "d683281c0ba54762580c064484b8482c3f511be4a48049499caa716158895043",

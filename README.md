@@ -109,7 +109,7 @@ npm run cosponsor:preprod-evaluation -- --replay
 
 `check:template` compares with the template `4901e5f63f28e88846f9753c1160cda340c8c24ca4124ba634f35edd`. Every campaign of version 0.3.0 is this template with its own settings.
 
-The recovery tool is built from this repository, and the build always gives the same bytes. So the SHA-256 of `cosponsor/artifacts/recover.mjs` must be the one of the file you got from the site. [MANIFEST.json](MANIFEST.json) has the hash of every file here.
+The recovery tool is built from this repository, and the build always gives the same bytes. `npm run build:cosponsor:recovery` makes `cosponsor/artifacts/recover.mjs` and prints its SHA-256. It must be the one of the file you got from the site. [MANIFEST.json](MANIFEST.json) has that hash under `built`, and under `files` the hash of every file here.
 
 On Linux x86-64 and on Macs with Apple chips there is also a real Cardano network on your own machine, with short epochs: `npm run cosponsor:setup` once (about 360 MB), then `npm run test:cosponsor:local`.
 

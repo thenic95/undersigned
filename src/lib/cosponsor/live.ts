@@ -74,7 +74,7 @@ const LATE = [
 ];
 const REASONS: Record<number, string> = {
   404: 'Real campaigns are switched off on this site.',
-  424: 'No public IPFS gateway has this document yet. Check the pin and its address, wait a minute, then try again.',
+  424: 'No public IPFS gateway has this file yet. Check its address, wait a minute, then try again.',
   429: 'Too many requests from this connection. Wait a minute, then refresh.',
   503: 'The public Preprod service is busy. Wait a minute, then refresh.',
 };
@@ -368,7 +368,7 @@ export function site({
     tell: (purse, listed) => told?.(name, purse, listed),
   });
   async function openLive(p: Proposal, cutoff: number, url: string, name: WalletName): Promise<LiveReview> {
-    check(CID_URL.test(url), 'Enter the ipfs:// address of the pinned document.');
+    check(CID_URL.test(url), 'Enter the ipfs:// address of the file.');
     check(!(await paused()), 'New funding is paused.');
     const connected = await connect(name, undefined, undefined, undefined, look('', name, RESERVE));
     // Only now, because the wallet may have asked for permission first.

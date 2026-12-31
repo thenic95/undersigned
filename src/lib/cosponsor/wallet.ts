@@ -63,6 +63,10 @@ export type Step = 'connect' | 'read' | 'sign';
 export function walletProblem(step: Step, e: unknown) {
   const code = (e as { code?: unknown } | null)?.code;
   const said = walletText(e);
+  // Only Eternl says this, and only when nothing is there on the chosen network. It
+  // is not locked then. Seen with 2.4.3.3.
+  if (step === 'connect' && said.endsWith(' no account set'))
+    return 'Eternl has no wallet on the network that is chosen there. At the top right of Eternl, choose “Pre-Production testnet”, add your wallet there, then try again.';
   if (step === 'sign' && code === 2) return 'You declined in the wallet. Nothing was sent.';
   if (step === 'sign' && code === 1)
     return 'This wallet account cannot sign this transaction. Check that you did not switch accounts. Nothing was sent.';
