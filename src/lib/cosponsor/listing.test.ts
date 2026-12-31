@@ -7,7 +7,7 @@ import { build, stateOutput } from './builder.js';
 import recorded from './__tests__/preprod-0.2.0.json';
 import { campaign, campaignId, digest, encode, type Action, type Campaign, type State } from './campaign.js';
 import { event, freeze, type Koios } from './chain.js';
-import { LIST_LABEL, LIST_MAX, LIST_PAGES, listOpen, listingData, readListing } from './listing.js';
+import { LIST_LABEL, LIST_MAX, LIST_PAGES, findOpening, listOpen, listingData, readListing } from './listing.js';
 
 const create: Action = { kind: 'create', title: 'Should delegates explain every vote?' };
 const opening = (x: Campaign = c, w = wallet, action: Action = create) =>
@@ -84,6 +84,58 @@ describe('the ID of a campaign without applying the parameter', () => {
     const started = performance.now();
     for (let i = 0; i < LIST_MAX; i++) expect(readListing(tx.txId, tx.unsigned)).not.toBeNull();
     expect(performance.now() - started).toBeLessThan(3000);
+  });
+});
+
+describe('a campaign by its ID alone', () => {
+  const real = opening();
+  // Pledges came after it, and the service names the newest first.
+  const later = Array.from({ length: 60 }, (_, i) => ({ tx_hash: digest(encode(BigInt(i))), cbor: '84a0a0f5f6' }));
+  const source = (rows: { tx_hash: string; cbor: string }[], asked: string[] = []): Koios => async (path, body) => {
+    asked.push(path);
+    if (path.startsWith('asset_txs')) return rows.map(x => ({ tx_hash: x.tx_hash }));
+    return rows.filter(x => (body as { _tx_hashes: string[] })._tx_hashes.includes(x.tx_hash));
+  };
+  const row = { tx_hash: real.txId, cbor: real.unsigned };
+  it('is found with two questions, as the oldest one or close to it', async () => {
+    for (const rows of [[row], [...later, row], [...later, row, ...later.slice(0, 20).map(x => ({ ...x, tx_hash: digest(encode(x.tx_hash)) }))]]) {
+      const asked: string[] = [];
+      expect((await findOpening(source(rows, asked), c.id))?.s).toEqual(s);
+      expect(asked).toEqual([`asset_txs?_asset_policy=${c.id}&_asset_name=&_history=true&limit=1000&offset=0`, 'tx_cbor']);
+    }
+  });
+  it('costs two questions at most, however many transactions somebody makes up', async () => {
+    const junk = Array.from({ length: 1000 }, (_, i) => ({ tx_hash: digest(encode(BigInt(i))), cbor: '84a0a0f5f6' }));
+    // A full page is no history of a campaign. The next page is never read.
+    for (const [rows, questions] of [[junk, 1], [[...junk.slice(1), row], 1], [junk.slice(1), 2], [[row, ...junk.slice(2)], 2]] as const) {
+      const asked: string[] = [];
+      const batches: number[] = [];
+      const api = source([...rows], asked);
+      const counted: Koios = (path, body) => {
+        if (path === 'tx_cbor') batches.push((body as { _tx_hashes: string[] })._tx_hashes.length);
+        return api(path, body);
+      };
+      expect(await findOpening(counted, c.id)).toBeNull();
+      expect(asked).toHaveLength(questions);
+      for (const n of batches) expect(n).toBeLessThanOrEqual(25);
+    }
+    // The longest history a real one can have: 100 people, each paid once.
+    const asked: string[] = [];
+    expect((await findOpening(source([...junk.slice(0, 220), row], asked), c.id))?.id).toBe(c.id);
+    expect(asked).toHaveLength(2);
+  });
+  it('is never another one, whatever the service answers', async () => {
+    // The opening of this campaign, handed out for the ID of another.
+    expect(await findOpening(source([row]), 'ab'.repeat(28))).toBeNull();
+    expect(await findOpening(source([{ ...row, tx_hash: later[0].tx_hash }]), c.id)).toBeNull();
+    // More than was asked for.
+    const generous: Koios = async path => (path.startsWith('asset_txs') ? [{ tx_hash: later[0].tx_hash }] : [row]);
+    expect(await findOpening(generous, c.id)).toBeNull();
+    expect(await findOpening(source([]), c.id)).toBeNull();
+  });
+  it('without the public label is not found', async () => {
+    const bare = opening(c, wallet, { kind: 'create' });
+    expect(await findOpening(source([{ tx_hash: bare.txId, cbor: bare.unsigned }]), c.id)).toBeNull();
   });
 });
 

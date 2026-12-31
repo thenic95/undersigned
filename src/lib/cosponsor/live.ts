@@ -17,7 +17,7 @@ import { build, checkCosts, coinsOf, verifyEvaluation, type Coin, type Context, 
 import { prepare, verifyView } from './client.js';
 import { pay, type Purse } from './coins.js';
 import type { Evaluation } from './evaluate.js';
-import { listOpen } from './listing.js';
+import { findOpening, listOpen, readListing } from './listing.js';
 import { together } from './questions.js';
 import { UNREAD, metadataOf, names, type Proposal } from './proposal.js';
 import {
@@ -355,6 +355,16 @@ export function site({
     });
   };
 
+  // The campaign with this ID, or null. Then readLive() checks it like any other.
+  // `fresh` goes past what visitors share, for somebody who tries again.
+  const findCampaign = (id: string, fresh = false) => findOpening(fresh ? live : api, id);
+  // Whether its ID alone leads to a campaign. Its opening was read with the rest.
+  const findable = (m: { c: Campaign; history: { hash: string }[] }) => {
+    const hash = m.history[0]?.hash;
+    const row = seen.get(hash) as { cbor: string } | undefined;
+    return !!row && readListing(hash, row.cbor)?.id === m.c.id;
+  };
+
   // What a wallet has, by the chain and past every cache. Wallets can be behind
   // for a long time, and hide outputs. A clock here may be up to three minutes
   // fast, see assertFresh().
@@ -471,5 +481,5 @@ export function site({
     await signAndRelay(session, model.c.id, tx, model.ctx.slot, () => evaluateLive(r), storage(), onPending);
   }
 
-  return { api, live, readLive, listCampaigns, openLive, reviewLive, evaluateLive, approveLive };
+  return { api, live, readLive, listCampaigns, findCampaign, findable, openLive, reviewLive, evaluateLive, approveLive };
 }

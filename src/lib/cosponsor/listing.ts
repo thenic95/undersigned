@@ -57,6 +57,25 @@ export function readListing(hash: string, raw: string): Listing | null {
   }
 }
 
+// The opening of one campaign, by its ID alone, in every state. The ID is the hash
+// of the contract with these settings in it. So whatever a service answers, this
+// is that campaign or none. Null when nothing was found, or it carries no label.
+// Two questions at most, whatever stands there: anybody can invent such an ID.
+export async function findOpening(api: Koios, id: string): Promise<Listing | null> {
+  const rows = rowsOf.parse(await api(`asset_txs?_asset_policy=${id}&_asset_name=&_history=true&limit=1000&offset=0`)).map(x => x.tx_hash);
+  // No campaign has that many steps: at most 100 people, and each is paid once.
+  if (!rows.length || rows.length >= 1000) return null;
+  // Koios names the newest first, so the opening is the last one. The others are
+  // there for a service that mixes up what came in the same block.
+  const oldest = [...new Set(rows)].slice(-25);
+  const found = z.array(z.object({ tx_hash: z.string(), cbor: z.string() })).parse(await api('tx_cbor', { _tx_hashes: oldest }));
+  for (const r of found.slice(0, 25)) {
+    const x = oldest.includes(r.tx_hash) ? readListing(r.tx_hash, r.cbor) : null;
+    if (x?.id === id) return x;
+  }
+  return null;
+}
+
 export type Listed = { snapshot: Snapshot; id: string; title: string; pledged: bigint; people: number };
 const rowsOf = z.array(z.object({ tx_hash: z.string().regex(HASH) }));
 const outputs = z.array(

@@ -1,6 +1,6 @@
 {
   "about": "SHA-256 of every file here. `digest` is the SHA-256 of these lines: hash, two spaces, path. The site names the commit and the digest it was built from. `built` has the SHA-256 of the recovery tool. It is not in this repository: `npm run build:cosponsor:recovery` makes it, and the site gives out the same file.",
-  "digest": "6e7f172c35e76f68f158224c49d8a2e5b19e5a8c12232a2b7b560c4eb361ef44",
+  "digest": "8bb09bfa81fb1eadbac13d9c123098a005dc4e69cd33a1bfdb1cf33df5080a1e",
   "built": {
     "cosponsor/artifacts/recover.mjs": "3287ca80cdccd262c19d3e369988f08ecbd5b5b4f074beb66ab1d032d21440fd"
   },
@@ -40,7 +40,7 @@
     "docs/evidence/preprod-0.3.0/campaign-f.link": "dfe74354159beab050bb3ce95299b7dfe0c36555240ea3128c3e4f3ce3fada4c",
     "docs/evidence/preprod-0.3.0/chain-check.py": "9efe38aa55d162c6d6c3249be6bb25ae55f201ccf8b785599c4cfe655a34fd19",
     "docs/evidence/preprod-0.3.0/chain-check.txt": "bf22803187dae2ef051c21c5d59cd79e4ed85e236c0d058928cdc0badcc2ff9f",
-    "docs/library.md": "960a39a1cc1eb32ecdf0bdd64af5eebb63252fb35eed78384bcd4ea9c96e7655",
+    "docs/library.md": "960b8c40523fc0754816e41acaacb247e03b9076be6b8557a4b468765782bde4",
     "docs/principles.md": "092f3e71ecd3d3dbd22335063ac9d283b6bdad114506fde7ea33104c388c28e5",
     "examples/first-campaign.mjs": "0d79e12c2ddaebfdbdb660db9384c7ae31b024db119e6e663868ba690bf01576",
     "package-lock.json": "923537bab007bf1f5ca40ca5076d4596490715f8f54ebff6b9558bc7487e6cab",
@@ -109,11 +109,11 @@
     "src/lib/cosponsor/guards.test.ts": "030c879a06e1ab94077bb57a0829233db72632025a36f1635f82c68428c6f567",
     "src/lib/cosponsor/hostile.test.ts": "650e9aa7263df5a20841531a4154a8771d8de26ac7fa43fcfae4450b3d35274f",
     "src/lib/cosponsor/lifetime.test.ts": "fb8e733c736b3bf6e0f7d3e1ae106b709d57febff6cca3cd85a5976833d654b6",
-    "src/lib/cosponsor/link.ts": "09eeeaf203a79009f4f1ed9717faea3b652468835f4d45c96a5f469962c941e4",
-    "src/lib/cosponsor/listing.test.ts": "9082fd3a4c1169fbb7b6da0250fc024c0275cea188509bfd71d011eb99fc0849",
-    "src/lib/cosponsor/listing.ts": "64ded3b3a1628f8973beb2702120e2fa9ec22d70712ebe9a7979ae8084485838",
+    "src/lib/cosponsor/link.ts": "dcfccbaf50663c46cde848b4c66ab2515db7e865d2512e38c9733d791b0aa3c8",
+    "src/lib/cosponsor/listing.test.ts": "e8429a4d0630585e1a00cc47faec8928efdf8a93e4a0d4f1cbd0d4be3ff685b5",
+    "src/lib/cosponsor/listing.ts": "4270c6da0ee581b5b34f0bd148cb342d1f52153afb2f6378816c8b3f3de0ee5f",
     "src/lib/cosponsor/live.test.ts": "bb701c3a7b09089d093dbd410fea732c0258346f913e5934a7221a526db832f4",
-    "src/lib/cosponsor/live.ts": "67171fb1443bf916642438d89da4b4d186affcf6e825159eaa8cdb65f4f1e5bf",
+    "src/lib/cosponsor/live.ts": "f48295edfe49afef9e6c55bd372ea3789a0a370aa477cbc9ba0daf4957af5be6",
     "src/lib/cosponsor/localLedger.test.ts": "b27ebb11e542911a5999beaa7cc42f4d936b90601993c624b39d6ba52d9832f1",
     "src/lib/cosponsor/name.test.ts": "455408c71205fb1305682e3d0f7ecbffaadebd60ee2435f24fdfc6cf7e18b8d6",
     "src/lib/cosponsor/name.ts": "6471087485d963111ddad871304e1c20f2811893dcf665af95b07ec0473125c8",
