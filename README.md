@@ -68,7 +68,7 @@ So a false answer can stop a payment or show a wrong number. It cannot send the 
 - **The deposit is fixed when a campaign opens.** If the network changes it before the submission, the campaign cannot be submitted and everybody is refunded after the deadline.
 - **Transactions are large.** With 100 people a transaction uses about 14,600 of the 16,384 allowed bytes. If the network lowers its limits, repayments may have to be sent one by one.
 - **Reading depends on a public service**, Koios. If it is down or contradicts itself, the library refuses to continue. The recovery tool works with your own node instead.
-- **Two wallets are known**, Eternl and Lace, in a desktop browser. Outputs under another staking key than the wallet's current address are left out, and the library says so.
+- **Three wallets are tested**, Eternl, Lace, and VESPR. `installed()` finds the other CIP-30 wallets as well, except two that are left out on purpose, and they go through the same checks, but nobody has signed with them yet. Outputs under another staking key than the wallet's current address are left out, and the library says so.
 - **Everyone can put a campaign into the public list**, for the price of a fee. The library reads the newest 250 entries.
 
 ## Your first transaction, in about five minutes

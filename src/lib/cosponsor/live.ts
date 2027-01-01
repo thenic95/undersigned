@@ -21,7 +21,7 @@ import { findOpening, listOpen, readListing } from './listing.js';
 import { together } from './questions.js';
 import { UNREAD, metadataOf, names, type Proposal } from './proposal.js';
 import {
-  connect, getPending, overtaken, signAndRelay, taken, type Look, type Pending, type Session, type WalletName,
+  WATCHED, connect, getPending, overtaken, signAndRelay, taken, type Look, type Pending, type Session, type WalletName,
 } from './wallet.js';
 import { mapOgmiosEvaluation } from '../governance/evaluateContract.js';
 
@@ -374,7 +374,8 @@ export function site({
     prove: coins => proven(live, coins),
     ...taken(storage(), id, toSlot(Date.now()) - 180),
     wanted,
-    hurry,
+    // Waiting means asking the wallet every two seconds.
+    hurry: hurry || !WATCHED.includes(name),
     tell: (purse, listed) => told?.(name, purse, listed),
   });
   async function openLive(p: Proposal, cutoff: number, url: string, name: WalletName): Promise<LiveReview> {

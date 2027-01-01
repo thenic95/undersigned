@@ -8,8 +8,16 @@ import { checkCosts, coinsOf, same, set, spends, type Coin, type WalletInputs, t
 import { ADDRESSES, OUTPUTS, assertFresh, json, readOutput, type proven, type readCoins, type unspentAt } from './chain.js';
 import { APART, byAmount, later, messages, usual, type Purse } from './coins.js';
 
-export const wallets = ['eternl', 'lace'] as const;
-export type WalletName = (typeof wallets)[number];
+// The name under which a wallet has put itself into the page, such as 'vespr'.
+export type WalletName = string;
+// Tried with real transactions on public Preprod. Every other wallet goes through
+// the same checks, but nobody knows yet whether it gets that far.
+export const TESTED: readonly WalletName[] = ['eternl', 'lace', 'vespr'];
+// These may be asked every few seconds: that opens no window. Of all others nobody
+// knows it, so they are only asked after a click.
+export const WATCHED: readonly WalletName[] = ['eternl', 'lace'];
+// Not offered here, on purpose. Decided by Nicolas Cerny on 1 January 2027.
+const LEFT_OUT = /^(secondfi|yoroi)/i;
 export interface Bridge {
   getNetworkId(): Promise<number>;
   cip142?: { getNetworkMagic(): Promise<number> };
@@ -24,6 +32,8 @@ export interface Bridge {
   submitTx(tx: string): Promise<string>;
 }
 export interface Extension {
+  name?: unknown;
+  icon?: unknown;
   supportedExtensions?: { cip: number }[];
   isEnabled?(): Promise<boolean>;
   enable(opts?: { extensions: { cip: number }[] }): Promise<Bridge>;
@@ -71,6 +81,9 @@ export function walletProblem(step: Step, e: unknown) {
   if (step === 'sign' && code === 1)
     return 'This wallet account cannot sign this transaction. Check that you did not switch accounts. Nothing was sent.';
   if (code === -4) return 'You switched accounts in the wallet. Nothing was sent. Review again.';
+  // Typhon 3.2.38 has one code for a no and for a site that it doesn't know.
+  if (step === 'sign' && code === -3)
+    return 'The wallet did not sign. Either you declined, or it is no longer connected to this site. Nothing was sent.';
   if (code === -3)
     return step === 'connect'
       ? 'The wallet did not allow this site. Allow it in the wallet, then try again.'
@@ -81,9 +94,19 @@ export function walletProblem(step: Step, e: unknown) {
     sign: `The wallet did not sign. Nothing was sent.${said}`,
   }[step];
 }
-async function ask<T>(step: Step, call: () => Promise<T>): Promise<T> {
+// Some wallets never answer a question that they can't answer. A review is too old
+// to sign after three minutes anyway, see assertFresh().
+const SIGNING = 180_000;
+// Two minutes for a question: somebody may have to unlock the wallet first.
+const LIMIT: Record<Step, number | undefined> = { connect: undefined, read: 120_000, sign: SIGNING };
+const within = <T>(answer: Promise<T>, ms?: number) =>
+  new Promise<T>((yes, no) => {
+    const timer = ms === undefined ? undefined : setTimeout(() => no(new Error()), ms);
+    Promise.resolve(answer).then(yes, no).finally(() => clearTimeout(timer));
+  });
+async function ask<T>(step: Step, call: () => Promise<T>, ms = LIMIT[step]): Promise<T> {
   try {
-    return await call();
+    return await within(call(), ms);
   } catch (e) {
     throw new Error(walletProblem(step, e), { cause: e });
   }
@@ -113,14 +136,24 @@ const LOOKED_AT = 4 * OUTPUTS;
 // And three groups of addresses. Those with something the wallet shows come first.
 const NAMED = 3 * ADDRESSES;
 type Seen = Awaited<ReturnType<typeof inspect>>;
-async function fill({ change, own, listed, left, odd }: Seen, keep: string | undefined, look: Look): Promise<Purse> {
+// `certain`: the wallet itself has said that it is on Preprod.
+async function fill({ change, own, listed, left, odd, refs }: Seen, keep: string | undefined, look: Look, certain: boolean): Promise<Purse> {
   const { coins: found, all } = await look.unspent(own.slice(0, NAMED));
-  // A testnet wallet may be set to Preview. Then nothing in it is known here.
+  const there = new Set(found.map(x => x.ref));
+  // A testnet wallet may be set to Preview. Then nothing in it is known here. Its
+  // addresses are the same there, so they can still have something on Preprod. What
+  // it shows has to be on Preprod then, or what this browser has spent there before:
+  // after a lost race, a wallet can show the wrong output for a long time.
+  const before = [keep, ...(look.again ?? []), ...look.busy.keys()];
+  const sure = certain || !all || !found.length || [...refs, ...before].some(x => x && there.has(x));
   check(
-    found.length || !listed.length,
+    sure || refs.length,
+    'Your wallet shows no test ADA, but there is some at its address on Preprod. If you just received it, wait a minute. Otherwise check that the wallet is set to Preprod, not to Preview, reload it, then try again.',
+  );
+  check(
+    sure && (found.length || !listed.length),
     'Preprod knows none of the test ADA in your wallet. If you just received it, wait a minute. Otherwise check that the wallet is set to Preprod, not to Preview, reload it, then try again.',
   );
-  const there = new Set(found.map(x => x.ref));
   const shown = new Map(listed.map(x => [x.ref, x]));
   const extra = listed.filter(x => !there.has(x.ref));
   // With thousands of outputs, not all of them were in the answer.
@@ -170,16 +203,19 @@ async function inspect(api: Bridge, everywhere = true) {
       (await ask('read', () => api.cip142!.getNetworkMagic())) === 1,
       'Select Preprod in your wallet.',
     );
-  const change = (await ask('read', () => api.getChangeAddress())).toLowerCase();
+  const given: unknown = await ask('read', () => api.getChangeAddress());
+  const change = typeof given === 'string' ? given.toLowerCase() : '';
   check(ADDRESS.test(change), 'A Preprod payment key address is required.');
   // Do not request automatic collateral creation. The preview always shows which
   // output is the collateral, its return and the most that can be lost.
-  const read = ((await ask('read', () => api.getUtxos())) ?? []).map(listing).filter(x => x !== null);
+  const outputs: unknown = (await ask('read', () => api.getUtxos())) ?? [];
+  check(Array.isArray(outputs), walletProblem('read', null));
+  const read = outputs.map(listing).filter(x => x !== null);
   const all = [...new Map(read.flatMap(x => (x.coin ? [[x.ref, x.coin] as const] : []))).values()].sort(byAmount);
   // With a datum or a script, says the wallet. Then nobody else can deny it.
   const odd = new Map(read.filter(x => !x.coin).map(x => [x.ref, x.amount]));
   const named = async (call?: () => Promise<string[]>) => {
-    const list = await call?.call(api).catch(() => null);
+    const list = call && (await within(call.call(api), 30_000).catch(() => null));
     return (Array.isArray(list) ? list : []).filter(x => typeof x === 'string').map(x => x.toLowerCase());
   };
   const used = everywhere ? await named(api.getUsedAddresses) : [];
@@ -191,17 +227,83 @@ async function inspect(api: Bridge, everywhere = true) {
   const mine = (address: string) => ADDRESS.test(address) && ['', change.slice(58)].includes(address.slice(58));
   const listed = all.filter(x => mine(x.address));
   const own = [...new Set([change, ...listed.map(x => x.address), ...more])].filter(mine);
-  return { change, own, listed, odd, left: sum(all) - sum(listed) };
+  // `refs`: everything that the wallet shows, also what can't be used here.
+  return { change, own, listed, odd, refs: read.map(x => x.ref), left: sum(all) - sum(listed) };
 }
 export type Extensions = Record<string, Extension | undefined>;
 export const injected = () => (window as unknown as { cardano?: Extensions }).cardano;
+// One wallet of the page. VESPR 300.4.4.1 answers to every name that somebody asks
+// for, also to 'eternl'. So only a name that is really there counts.
+export function entry(name: WalletName, extensions: Extensions | undefined = injected()): Extension | undefined {
+  try {
+    if (LEFT_OUT.test(name)) return undefined;
+    const found: unknown = extensions && Object.hasOwn(extensions, name) ? extensions[name] : undefined;
+    return typeof found === 'object' && typeof (found as Extension | null)?.enable === 'function' ? (found as Extension) : undefined;
+  } catch {
+    return undefined;
+  }
+}
+// `label` and `icon` come from the wallet. Short, without characters that nobody
+// sees, and only a picture that loads nothing.
+export type Installed = { name: WalletName; label: string; icon?: string };
+const short = (x: unknown) =>
+  typeof x === 'string' ? [...x.replace(/\s+/g, ' ').replace(/\p{C}/gu, '').trim()].slice(0, 24).join('').trim() : '';
+// A wallet can be odd enough to throw when somebody reads these. That must not stop
+// the page.
+const say = (name: WalletName, what: 'name' | 'icon', extensions?: Extensions): unknown => {
+  try {
+    return entry(name, extensions)?.[what];
+  } catch {
+    return undefined;
+  }
+};
+export const labelOf = (name: WalletName, extensions?: Extensions) => short(say(name, 'name', extensions)) || short(name) || '?';
+// Wallets put themselves under these names as well: Begin 2.6.3 under 'nami', NuFi
+// 37.0.2 under 'eternl' if somebody wants that.
+const BORROWED = ['eternl', 'nami'];
+// Every wallet in this page, once. Begin is there twice, with the same function
+// behind both names. Which networks a wallet knows, it says to nobody
+// before it is connected.
+export function installed(extensions: Extensions | undefined = injected()): Installed[] {
+  const found = new Map<Extension['enable'], WalletName>();
+  let names: WalletName[] = [];
+  try {
+    names = Object.keys(extensions ?? {});
+  } catch {
+    // Nobody can look into it.
+  }
+  for (const name of names) {
+    const enable = entry(name, extensions)?.enable;
+    if (!enable || LEFT_OUT.test(short(say(name, 'name', extensions)))) continue;
+    const other = found.get(enable);
+    if (other === undefined || BORROWED.includes(other)) found.set(enable, name);
+  }
+  return [...found.values()].map(name => {
+    const icon = say(name, 'icon', extensions);
+    const picture = typeof icon === 'string' && icon.length < 500_000 && /^data:image\/(png|svg\+xml|webp|jpeg|gif)[;,]/i.test(icon);
+    return { name, label: labelOf(name, extensions), ...(picture ? { icon } : {}) };
+  });
+}
 // Asks the wallet for permission. It opens its window, unless it knows this site.
-export async function enable(name: WalletName, extensions: Extensions | undefined = injected()) {
-  const ext = extensions?.[name];
-  check(wallets.includes(name) && ext, 'Install or unlock the selected wallet.');
-  const supports = ext.supportedExtensions?.some(x => x.cip === 142);
+// `ms`: how long to wait for an answer. Without it, as long as the person needs.
+export async function enable(name: WalletName, extensions: Extensions | undefined = injected(), ms?: number) {
+  const ext = entry(name, extensions);
+  check(ext, 'Install or unlock the selected wallet.');
+  const supports = Array.isArray(ext.supportedExtensions) && ext.supportedExtensions.some(x => x?.cip === 142);
   const api = await ask('connect', () =>
     ext.enable(supports ? { extensions: [{ cip: 142 }] } : undefined),
+    ms,
+  );
+  // Not every wallet throws after a no. Begin 2.6.3 gives an empty object then, and
+  // GeroWallet 2.8.5 null.
+  if (typeof (api as Bridge | null | undefined)?.getNetworkId !== 'function') {
+    const no = { code: -3 };
+    throw new Error(walletProblem('connect', no), { cause: no });
+  }
+  // Better now than after the signature.
+  check(
+    (['getChangeAddress', 'getUtxos', 'signTx', 'submitTx'] as const).every(x => typeof api[x] === 'function'),
+    'This wallet can’t do everything that this page needs. Try it with Eternl or Lace.',
   );
   check(!supports || api.cip142, 'Wallet did not enable network verification.');
   return api;
@@ -222,7 +324,7 @@ export async function connect(
   tries = 45,
   look?: Look,
 ): Promise<Session> {
-  const api = await enable(name, extensions);
+  const api = await enable(name, extensions, SIGNING);
   let seen = await inspect(api);
   const holds = () => !keep || seen.listed.some(x => x.ref === keep);
   for (let i = 1; i < tries && !holds() && !look?.hurry; i++) {
@@ -237,7 +339,7 @@ export async function connect(
   );
   const { change, own, listed, left } = seen;
   const purse = look
-    ? await fill(seen, keep, look)
+    ? await fill(seen, keep, look, !!api.cip142)
     : { change, own, left, keep, coins: listed, hidden: new Set<string>(), gone: 0n, busy: 0n, until: 0, rest: 0n };
   look?.tell?.(purse, listed);
   // A second try has to spend the same output as the first one, or both could
@@ -517,13 +619,15 @@ export async function signAndRelay(
   check((await evaluate()) === tx.txId, 'Preprod evaluation did not match this transaction.');
   await sameWallet(session);
   checkPreview();
-  const signed = await withWitnesses(
-    tx,
-    // Partial, although this wallet holds every key that is needed. Lace 2.5.3
-    // refuses a full signature when an input belongs to a script. The check in
-    // withWitnesses() makes sure that no signature is missing.
-    await ask('sign', () => api.signTx(tx.unsigned, true)),
-  );
+  // Partial, although this wallet holds every key that is needed. Lace 2.5.3
+  // refuses a full signature when an input belongs to a script. The check in
+  // withWitnesses() makes sure that no signature is missing.
+  const witness = await ask('sign', () => api.signTx(tx.unsigned, true));
+  const signed = await withWitnesses(tx, witness).catch(e => {
+    if (TESTED.includes(session.name)) throw e;
+    // What exactly is wrong stays in the cause.
+    throw new Error('This page can’t use the signature of this wallet, so nothing was sent. Try it with Eternl or Lace, and please tell us which wallet this was.', { cause: e });
+  });
   await sameWallet(session);
   checkPreview();
   const p = {
@@ -541,7 +645,8 @@ export async function signAndRelay(
   let relayed: unknown;
   let said = '';
   try {
-    relayed = await api.submitTx(signed);
+    // It may have been sent all the same. The record above stays, and the chain decides.
+    relayed = await within(api.submitTx(signed), 60_000);
   } catch (e) {
     said = walletText(e);
   }

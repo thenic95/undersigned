@@ -40,7 +40,7 @@ Three earlier campaigns used contract 0.2.0. Two missed their deadline, and all 
 - **Collecting a returned deposit on public Preprod.** No deposit has come back there yet. It worked on the local network.
 - **An independent review of the contract and the library.** The [review](contract-review.md) in this repository is our own.
 - People who use it on their own. All wallets so far belong to the author.
-- Phones, hardware wallets, and wallets other than Eternl and Lace.
+- Hardware wallets, and wallets other than Eternl, Lace, and VESPR.
 - The real parameters of the next ledger era.
 
 ## The recorded files

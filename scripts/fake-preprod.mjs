@@ -19,6 +19,8 @@ import { bytesToHex as hex, hexToBytes as bytes } from '../src/lib/crypto/hex.ts
 
 const port = Number(process.argv[2] ?? 4190);
 const root = '.cloudflare/output/v1/workers/default/assets';
+// Circles of the site itself, where there is one. Only the links.
+const real = existsSync('src/settings.ts') ? (readFileSync('src/settings.ts', 'utf8').match(/https:\/\/[^'\s]+#preprod\/[\w-]+/g) ?? []) : [];
 initSync({ module: readFileSync('node_modules/@evolution-sdk/aiken-uplc/dist/web/aiken_uplc_bg.wasm') });
 const recorded = paramsSchema.parse(JSON.parse(readFileSync('cosponsor/evidence/preprod.json', 'utf8'))[0]);
 
@@ -308,7 +310,10 @@ createServer(async (req, res) => {
       const file = join(root, normalize(new URL(url).pathname));
       const found = existsSync(file) && extname(file) ? file : join(root, 'index.html');
       if (!existsSync(found)) throw Error('Only the chain and the API run here. There is no page in this folder.');
-      answer = new Response(readFileSync(found), { headers: { 'content-type': types[extname(found)] ?? 'text/plain' } });
+      // The circles in the settings are on the real chain and not on this one.
+      let data = readFileSync(found);
+      if (/index-[^/]*\.js$/.test(found)) data = real.reduce((text, link) => text.replaceAll(link, ''), data.toString());
+      answer = new Response(data, { headers: { 'content-type': types[extname(found)] ?? 'text/plain' } });
     }
   } catch (e) {
     answer = new Response(String(e), { status: 500 });

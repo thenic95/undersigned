@@ -12,6 +12,9 @@ import { digest, encode, keyOf, preprodMs, reference, type Action } from './camp
 import { bytesToHex, hexToBytes } from '../crypto/hex.js';
 import {
   connect,
+  enable,
+  entry,
+  installed,
   signAndRelay,
   pendingStatus,
   getPending,
@@ -22,6 +25,7 @@ import {
   sameWallet,
   walletProblem,
   taken,
+  type Extensions,
   type Look,
   type WalletName,
 } from './wallet.js';
@@ -558,6 +562,8 @@ describe('T07 CIP-30 wallet doubles', () => {
     ['connect', { code: -2, info: 'locked' }, 'Wallet message: locked'],
     ['read', { code: -4, info: 'x' }, 'You switched accounts'],
     ['read', { code: -3, info: 'x' }, 'no longer connected'],
+    ['sign', { code: -3, info: 'x' }, 'Either you declined, or it is no longer connected to this site. Nothing was sent.'],
+    ['read', -2, 'The wallet did not answer. Unlock it, then try again.'],
     ['sign', { code: 2, info: 'user declined' }, 'You declined in the wallet. Nothing was sent.'],
     ['sign', { code: 1, info: 'x' }, 'cannot sign this transaction'],
     // Code 2 only means "declined" when signing.
@@ -578,5 +584,261 @@ describe('T07 CIP-30 wallet doubles', () => {
     expect(pendingStatus(item, [], tx.ttl, false)).toBe('expired');
     await expect(send()).rejects.toThrow(/pending/);
     expect(api.submitTx).toHaveBeenCalledTimes(1);
+  });
+});
+
+// How the wallets put themselves into a page, as read in their extensions on
+// 1 January 2027. Nothing of theirs is copied here.
+describe('which wallets there are', () => {
+  const made = (name?: unknown, more: object = {}) => ({ name, enable: async () => ({}) as never, ...more });
+  const names = (x: unknown) => installed(x as Extensions).map(y => `${y.name}: ${y.label}`);
+  // VESPR 300.4.4.1: the page gets a stand-in that gives VESPR for every name.
+  const vespr = (others: object = {}) => {
+    const own = made('VESPR', { supportedExtensions: [{ cip: 30 }, { cip: 95 }] });
+    return new Proxy({ ...others, vespr: own }, { get: (all, name, self) => (typeof name === 'symbol' || name in all ? Reflect.get(all, name, self) : name === name.toLowerCase() ? own : undefined) }) as unknown as Extensions;
+  };
+  it('shows VESPR once and under its own name, although it answers to every name', () => {
+    const page = vespr();
+    // What the page did before: it asked for two names, and got VESPR twice.
+    expect([page.eternl, page.lace].map(x => x?.name)).toEqual(['VESPR', 'VESPR']);
+    expect(names(page)).toEqual(['vespr: VESPR']);
+    expect(names(vespr({ eternl: made('eternl') }))).toEqual(['eternl: eternl', 'vespr: VESPR']);
+    expect(entry('eternl', page)).toBeUndefined();
+    expect(entry('vespr', page)?.name).toBe('VESPR');
+  });
+  it('never connects VESPR to somebody who chose Eternl', async () => {
+    await expect(enable('eternl', vespr())).rejects.toThrow('Install or unlock the selected wallet.');
+  });
+  it('shows each of them once that is there under two names', () => {
+    const begin = made('Begin Wallet');
+    expect(names({ begin, nami: { ...begin, name: 'Nami' } })).toEqual(['begin: Begin Wallet']);
+    const nufi = made('NuFi');
+    // Whoever was first in the page.
+    expect(names({ nufi, eternl: { ...nufi, name: 'eternl' } })).toEqual(['nufi: NuFi']);
+    expect(names({ eternl: { ...nufi, name: 'eternl' }, nufi })).toEqual(['nufi: NuFi']);
+    // Two wallets are two, also with the same name.
+    expect(names({ one: made('Same'), two: made('Same') })).toEqual(['one: Same', 'two: Same']);
+  });
+  it('never offers the two that are left out on purpose, under no name', async () => {
+    const second = made('SecondFi');
+    const old = made('yoroi');
+    expect(names({ secondfi: second, yoroi: second, lace: made('lace') })).toEqual(['lace: lace']);
+    expect(names({ yoroi: old, other: made('Yoroi Nightly'), another: made('SecondFi') })).toEqual([]);
+    for (const name of ['secondfi', 'yoroi']) {
+      expect(entry(name, { [name]: second } as unknown as Extensions)).toBeUndefined();
+      await expect(enable(name, { [name]: second } as unknown as Extensions)).rejects.toThrow('Install or unlock the selected wallet.');
+    }
+  });
+  it('leaves out everything that is no wallet', () => {
+    // The old Nami put its functions straight into the page.
+    const page = { enable: async () => {}, isEnabled: async () => true, _events: {}, nothing: null, text: 'x', empty: {}, half: { enable: true }, lace: made('lace') };
+    expect(names(page)).toEqual(['lace: lace']);
+    for (const none of [undefined, null, {}, 5, 'text']) expect(names(none)).toEqual([]);
+    const angry = Object.defineProperty({ lace: made('lace') }, 'bad', { enumerable: true, get: () => { throw Error('no'); } });
+    expect(names(angry)).toEqual(['lace: lace']);
+    // Odd ones must not stop the page, which draws this list.
+    const throws = { enumerable: true, get: () => { throw Error('no'); } };
+    const odd = Object.defineProperties({ enable: async () => ({}) }, { name: throws, icon: throws });
+    expect(names({ odd, lace: made('lace') })).toEqual(['odd: odd', 'lace: lace']);
+    expect(names(new Proxy({}, { ownKeys: () => { throw Error('no'); } }))).toEqual([]);
+    for (const inherited of ['constructor', 'toString', '__proto__']) expect(entry(inherited, {})).toBeUndefined();
+  });
+  it('takes names and pictures as what they are: text and pictures from a stranger', () => {
+    const label = (name: unknown, key = 'x') => installed({ [key]: made(name) } as unknown as Extensions)[0].label;
+    expect(label(`${'Long '.repeat(40)}`)).toBe('Long Long Long Long Long');
+    expect(label('Ete\u200brnl\u202e \n\t x')).toBe('Eternl x');
+    for (const none of [undefined, 5, '', ' \u200b ', {}]) expect(label(none, 'tokeo')).toBe('tokeo');
+    const icon = (x: unknown) => installed({ x: made('X', { icon: x }) } as unknown as Extensions)[0].icon;
+    for (const good of ['data:image/png;base64,AA', 'data:image/svg+xml,%3Csvg%3E', 'data:image/svg+xml;base64,AA']) expect(icon(good)).toBe(good);
+    for (const bad of ['https://example.com/x.png', 'data:text/html,<script>', 'javascript:alert(1)', 'chrome-extension://a/b.png', undefined, 5, `data:image/png;base64,${'A'.repeat(600_000)}`]) expect(icon(bad)).toBeUndefined();
+  });
+  it('refuses one that lacks something before anything is signed', async () => {
+    for (const missing of ['getChangeAddress', 'getUtxos', 'signTx', 'submitTx']) {
+      const { api } = bridge();
+      await expect(enable('x', { x: { enable: async () => ({ ...api, [missing]: undefined }) as never } })).rejects.toThrow('can’t do everything that this page needs');
+    }
+  });
+  it('takes every kind of no as a no', async () => {
+    // Nami gives nothing, GeroWallet 2.8.5 null, Begin 2.6.3 an empty object.
+    for (const no of [undefined, null, {}, false]) {
+      const e = await enable('x', { x: { enable: async () => no as never } }).catch(x => x);
+      expect(e).toMatchObject({ message: 'The wallet did not allow this site. Allow it in the wallet, then try again.', cause: { code: -3 } });
+    }
+  });
+});
+
+describe('a wallet that nobody has tried', () => {
+  // The limit counts from the question on, and a busy computer is late with it.
+  const asked = async (fn: { mock: { calls: unknown[] } }) => { for (let i = 0; i < 20_000 && !fn.mock.calls.length; i++) await vi.advanceTimersByTimeAsync(1); };
+  // It names no test network, like VESPR, Typhon, SecondFi, Begin and Brave.
+  const unknown = () => {
+    const b = bridge();
+    const entry = { ...b.entry, supportedExtensions: [{ cip: 95 }] };
+    (b.api as { cip142?: unknown }).cip142 = undefined;
+    return { ...b, entry, extensions: { tokeo: entry } as unknown as Extensions };
+  };
+  const at = (i: number, amount = 100_000_000n): Coin => ({ ref: `${i.toString(16).padStart(2, '0').repeat(32)}#0`, address: bridge().payment, amount });
+  const offers = (b: ReturnType<typeof unknown>, ...coins: Coin[]) => b.api.getUtxos.mockResolvedValue(coins.map(x => bytesToHex(encode([reference(x.ref), coinOutput(x)]))));
+  const chain = (coins: Coin[], all = true, more: Partial<Look> = {}): Look => ({ unspent: async () => ({ coins, all }), read: async (refs: string[]) => new Map(coins.filter(x => refs.includes(x.ref)).map(x => [x.ref, x])), prove: async (x: Coin[]) => x, busy: new Map(), wanted: 0n, ...more }) as unknown as Look;
+  const use = (b: ReturnType<typeof unknown>, look: Look, name = 'tokeo') => connect(name, b.extensions, undefined, 1, look);
+
+  it('is asked for nothing that it does not offer', async () => {
+    const b = unknown();
+    offers(b, at(1));
+    const session = await use(b, chain([at(1)]));
+    expect(b.entry.enable).toHaveBeenCalledWith(undefined);
+    expect(session).toMatchObject({ name: 'tokeo', purse: { coins: [at(1)] } });
+  });
+  it('on Preview is refused, also when the same address has something on Preprod', async () => {
+    const b = unknown();
+    offers(b, at(1));
+    const preview = 'Otherwise check that the wallet is set to Preprod, not to Preview';
+    await expect(use(b, chain([]))).rejects.toThrow(preview);
+    await expect(use(b, chain([at(2)]))).rejects.toThrow(preview);
+    // One that is on both lists is enough, and what it has not noticed yet is no reason.
+    offers(b, at(1), at(3));
+    expect((await use(b, chain([at(2), at(3)]))).purse.coins).toHaveLength(2);
+    // A wallet that names its network is believed, as before.
+    const named = bridge();
+    named.api.getUtxos.mockResolvedValue([bytesToHex(encode([reference(at(1).ref), coinOutput(at(1))]))]);
+    expect((await connect('lace', named.extensions, undefined, 1, chain([at(2)]))).purse.coins).toEqual([at(2)]);
+    expect(b.api.signTx).not.toHaveBeenCalled();
+  });
+  it('that shows nothing, while its address has something on Preprod, may be on Preview', async () => {
+    const b = unknown();
+    offers(b);
+    await expect(use(b, chain([at(1)]))).rejects.toThrow('Your wallet shows no test ADA, but there is some at its address on Preprod.');
+    b.api.getUtxos.mockResolvedValue(null as never);
+    await expect(use(b, chain([at(1)]))).rejects.toThrow('Your wallet shows no test ADA');
+    // Nothing anywhere is another message.
+    await expect(use(b, chain([]))).rejects.toThrow('There is no test ADA in this wallet that can be spent here.');
+    // Eternl and Lace say which network it is. What they hide is used, as before.
+    const named = bridge();
+    named.api.getUtxos.mockResolvedValue([]);
+    expect((await connect('lace', named.extensions, undefined, 1, chain([at(1)]))).purse.coins).toEqual([at(1)]);
+  });
+  it('that shows only what can’t be used here is told that, not to change its network', async () => {
+    // With a datum: on Preprod, but not to be spent. The address has something else.
+    const b = unknown();
+    const odd = bytesToHex(encode([reference(at(4).ref), new Map<bigint, unknown>([[0n, hexToBytes(at(4).address)], [1n, 90_000_000n], [2n, [0n, new Uint8Array(32)]]]) as never]));
+    b.api.getUtxos.mockResolvedValue([odd]);
+    await expect(use(b, chain([at(4)]))).rejects.toThrow('does not count, because it lies in outputs with a datum or a script');
+    expect((await use(b, chain([at(1), at(4)]))).purse.coins).toEqual([at(1)]);
+    // The same one on Preview only.
+    await expect(use(b, chain([at(1)]))).rejects.toThrow('not to Preview');
+  });
+  it('can try again after a lost race, also while it believes in the lost pledge', async () => {
+    // It shows the change of the lost one and hides the output that is still there.
+    const b = unknown();
+    offers(b, at(9));
+    const again = await connect('tokeo', b.extensions, at(1).ref, 1, chain([at(1)], true, { hurry: true }));
+    expect(again.wallet.funds.ref).toBe(at(1).ref);
+    // The same in another circle, and with one that is still on its way.
+    expect((await use(b, chain([at(1)], true, { again: new Set([at(1).ref]) }))).purse.coins).toEqual([at(1)]);
+    await expect(use(b, chain([at(1)], true, { busy: new Map([[at(1).ref, slot + 900]]) }))).rejects.toThrow('still on its way');
+    // What another wallet has spent here says nothing about this one.
+    await expect(use(b, chain([at(1)], true, { again: new Set([at(5).ref]) }))).rejects.toThrow('not to Preview');
+  });
+  it('with thousands of outputs is not refused because the one it shows is not in the answer', async () => {
+    const b = unknown();
+    offers(b, at(1));
+    const look = chain([at(2)], false);
+    look.read = (async (refs: string[]) => new Map([at(1), at(2)].filter(x => refs.includes(x.ref)).map(x => [x.ref, x]))) as unknown as Look['read'];
+    expect((await use(b, look)).purse.coins.map(x => x.ref)).toContain(at(1).ref);
+  });
+  it('that answers with nonsense, or never, does not stop the page for good', async () => {
+    for (const address of [undefined, null, 5, {}, 'addr_test1xyz']) {
+      const b = unknown();
+      b.api.getChangeAddress.mockResolvedValue(address as never);
+      await expect(use(b, chain([]))).rejects.toThrow('A Preprod payment key address is required.');
+    }
+    for (const outputs of [5, 'x', {}]) {
+      const b = unknown();
+      b.api.getUtxos.mockResolvedValue(outputs as never);
+      await expect(use(b, chain([]))).rejects.toThrow('The wallet did not answer. Unlock it, then try again.');
+    }
+    vi.useFakeTimers({ now: preprodMs(slot) });
+    try {
+      const never = () => new Promise<never>(() => {});
+      // Begin 2.6.3 with an empty account: no addresses, ever. The rest still counts.
+      const b = unknown();
+      offers(b, at(1));
+      Object.assign(b.api, { getUsedAddresses: never, getUnusedAddresses: never });
+      const used = use(b, chain([at(1)]));
+      await vi.advanceTimersByTimeAsync(61_000);
+      expect((await used).purse.coins).toEqual([at(1)]);
+      for (const [what, wait, text] of [['getUtxos', 121_000, 'did not answer'], ['getChangeAddress', 121_000, 'did not answer'], ['getNetworkId', 121_000, 'did not answer']] as const) {
+        const b = unknown();
+        b.api[what].mockImplementation(never);
+        const asked = expect(use(b, chain([]))).rejects.toThrow(text);
+        await vi.advanceTimersByTimeAsync(wait);
+        await asked;
+      }
+      const silent = unknown();
+      silent.entry.enable.mockImplementation(never);
+      const opened = expect(use(silent, chain([]))).rejects.toThrow('The wallet did not connect.');
+      await vi.advanceTimersByTimeAsync(181_000);
+      await opened;
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+  it('that never signs: says so after three minutes, and nothing is sent or remembered', async () => {
+    const b = unknown();
+    const session = await connect('tokeo', b.extensions);
+    const tx = build(c, ledger().context(), session.wallet, { kind: 'create' });
+    vi.useFakeTimers({ now: preprodMs(slot) });
+    try {
+      let late: (x: string) => void = () => {};
+      b.api.signTx.mockImplementation(() => new Promise<string>(done => { late = done; }));
+      const sent = expect(signAndRelay(session, c.id, tx, slot, async () => tx.txId, window.localStorage, vi.fn())).rejects.toThrow('The wallet did not sign. Nothing was sent.');
+      await asked(b.api.signTx);
+      await vi.advanceTimersByTimeAsync(181_000);
+      await sent;
+      // A signature that comes after that goes nowhere.
+      late('a0');
+      await vi.advanceTimersByTimeAsync(1000);
+      expect(b.api.submitTx).not.toHaveBeenCalled();
+      expect(getPending(window.localStorage, c.id)).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+  it('that never says whether it has sent: the page goes on, and keeps the record', async () => {
+    const b = unknown();
+    const session = await connect('tokeo', b.extensions);
+    const tx = build(c, ledger().context(), session.wallet, { kind: 'create' });
+    vi.useFakeTimers({ now: preprodMs(slot) });
+    try {
+      b.api.submitTx.mockImplementation(() => new Promise<string>(() => {}));
+      const sent = expect(signAndRelay(session, c.id, tx, slot, async () => tx.txId, window.localStorage, vi.fn())).rejects.toThrow('Relay confirmation unavailable. Check this transaction on Preprod before retrying.');
+      await asked(b.api.submitTx);
+      await vi.advanceTimersByTimeAsync(61_000);
+      await sent;
+      expect(getPending(window.localStorage, c.id)).toMatchObject({ txId: tx.txId });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+  it('signs and sends like the others, and a signature that does not fit says what to do', async () => {
+    const b = unknown();
+    const session = await connect('tokeo', b.extensions);
+    const tx = build(c, ledger().context(), session.wallet, { kind: 'create' });
+    const send = () => signAndRelay(session, c.id, tx, slot, async () => tx.txId, window.localStorage, vi.fn());
+    const good = b.api.signTx.getMockImplementation()!;
+    for (const bad of ['a0', 'ff', '', undefined, 'a10180']) {
+      b.api.signTx.mockResolvedValueOnce(bad as string);
+      const e = await send().catch(x => x);
+      expect(e.message).toMatch(/^This page can’t use the signature of this wallet, so nothing was sent\. Try it with Eternl or Lace/);
+      expect(e.cause).toBeInstanceOf(Error);
+    }
+    // A no stays a no.
+    b.api.signTx.mockRejectedValueOnce({ code: 2, info: 'declined' });
+    await expect(send()).rejects.toThrow('You declined in the wallet. Nothing was sent.');
+    expect(b.api.submitTx).not.toHaveBeenCalled();
+    expect(getPending(window.localStorage, c.id)).toBeNull();
+    b.api.signTx.mockImplementation(good);
+    await send();
+    expect(b.api.submitTx).toHaveBeenCalledTimes(1);
   });
 });
